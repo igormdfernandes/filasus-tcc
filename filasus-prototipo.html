@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FilaSUS — Protótipo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#F1F3EF;
+    --surface:#FFFFFF;
+    --surface-sunken:#E6EAE3;
+    --ink:#17302D;
+    --ink-soft:#4C625E;
+    --ink-faint:#7E918D;
+    --border:#D8DED4;
+    --primary:#0F5C58;
+    --primary-dark:#0A403D;
+    --primary-soft:#DCEEEB;
+    --success:#2C7A4B;
+    --success-soft:#DCEFE1;
+    --warning:#A66C18;
+    --warning-soft:#F4E7CE;
+    --urgent:#AE3B2E;
+    --urgent-soft:#F5DFD9;
+    --radius-s:8px;
+    --radius-m:14px;
+    --radius-l:24px;
+    --shadow:0 1px 2px rgba(23,48,45,.06), 0 10px 28px -14px rgba(23,48,45,.22);
+    --font-body:'Atkinson Hyperlegible', system-ui, sans-serif;
+    --font-display:'Fraunces', Georgia, serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:var(--font-body);
+    font-size:16px;
+    line-height:1.5;
+    min-height:100vh;
+  }
+  h1,h2,h3{font-family:var(--font-display); margin:0 0 .3em 0; color:var(--ink); font-weight:600;}
+  p{margin:0 0 1em 0; color:var(--ink-soft);}
+  button{font-family:var(--font-body); cursor:pointer;}
+  input, textarea{font-family:var(--font-body); font-size:1rem;}
+  a{color:var(--primary);}
+  .hidden{display:none !important;}
+
+  /* ---------- Botões ---------- */
+  .btn{
+    display:inline-flex; align-items:center; justify-content:center; gap:.5em;
+    border-radius:var(--radius-s);
+    border:1.5px solid transparent;
+    padding:.85em 1.4em;
+    font-size:1rem;
+    font-weight:700;
+    transition:transform .12s ease, box-shadow .12s ease, background .15s ease;
+  }
+  .btn:active{transform:scale(.98);}
+  .btn-primary{background:var(--primary); color:#fff;}
+  .btn-primary:hover{background:var(--primary-dark);}
+  .btn-outline{background:transparent; border-color:var(--primary); color:var(--primary);}
+  .btn-outline:hover{background:var(--primary-soft);}
+  .btn-ghost{background:transparent; color:var(--ink-soft); border-color:transparent; font-weight:700;}
+  .btn-ghost:hover{background:var(--surface-sunken);}
+  .btn-block{width:100%;}
+  .btn-sm{padding:.55em 1em; font-size:.9rem;}
+
+  /* ---------- Fluxo de autenticação ---------- */
+  #auth-flow{
+    min-height:100vh;
+    display:flex; align-items:center; justify-content:center;
+    padding:32px 20px;
+  }
+  .auth-card{
+    background:var(--surface);
+    border-radius:var(--radius-l);
+    box-shadow:var(--shadow);
+    padding:44px 40px;
+    width:100%;
+    max-width:460px;
+  }
+  .wordmark{
+    font-family:var(--font-display);
+    font-style:italic;
+    font-weight:600;
+    font-size:2.3rem;
+    color:var(--primary);
+    letter-spacing:-.01em;
+    margin-bottom:.1em;
+  }
+  .tagline{color:var(--ink-soft); margin-bottom:1.8em; font-size:1.02rem;}
+  .field{margin-bottom:16px;}
+  .field label{display:block; font-weight:700; font-size:.92rem; margin-bottom:6px; color:var(--ink);}
+  .field input, .field textarea{
+    width:100%;
+    border:1.5px solid var(--border);
+    border-radius:var(--radius-s);
+    padding:.75em .85em;
+    background:#FCFDFB;
+    color:var(--ink);
+  }
+  .field input:focus, .field textarea:focus, button:focus-visible, .btn:focus-visible, .list-item:focus-visible{
+    outline:3px solid #7FB8B2;
+    outline-offset:2px;
+  }
+  .auth-switch{margin-top:20px; text-align:center; font-size:.95rem; color:var(--ink-soft);}
+  .auth-switch button{background:none; border:none; padding:0; color:var(--primary); font-weight:700; text-decoration:underline; font-size:.95rem;}
+  .welcome-hero{text-align:center; max-width:480px;}
+  .welcome-hero .wordmark{font-size:3rem;}
+  .welcome-hero p{font-size:1.08rem; margin-bottom:2em;}
+  .welcome-actions{display:flex; flex-direction:column; gap:12px;}
+  .badge-note{
+    display:inline-block; margin-top:28px; font-size:.85rem; color:var(--ink-faint);
+    background:var(--surface-sunken); padding:.5em 1em; border-radius:99px;
+  }
+
+  /* ---------- Shell (área logada) ---------- */
+  #app-shell{display:none; min-height:100vh;}
+  #app-shell.active{display:flex;}
+  .sidebar{
+    width:238px; flex-shrink:0;
+    background:var(--primary-dark);
+    color:#EAF2F0;
+    padding:26px 18px;
+    display:flex; flex-direction:column;
+    position:sticky; top:0; height:100vh;
+  }
+  .sidebar .wordmark{color:#fff; font-size:1.6rem; margin-bottom:2px; padding:0 8px;}
+  .sidebar .subwordmark{color:#9FC6C1; font-size:.8rem; padding:0 8px; margin-bottom:26px; display:block;}
+  .nav-item{
+    display:flex; align-items:center; gap:.7em;
+    padding:.7em .8em; border-radius:var(--radius-s);
+    color:#D9EAE7; background:none; border:none; text-align:left;
+    font-size:.98rem; font-weight:700; width:100%;
+    margin-bottom:4px;
+  }
+  .nav-item:hover{background:rgba(255,255,255,.08);}
+  .nav-item.active{background:#fff; color:var(--primary-dark);}
+  .nav-icon{width:1.3em; text-align:center; font-size:1.05em;}
+  .sidebar-footer{margin-top:auto; padding-top:16px; border-top:1px solid rgba(255,255,255,.14);}
+  .user-chip{display:flex; align-items:center; gap:.6em; padding:.4em .8em; margin-bottom:8px;}
+  .user-avatar{
+    width:34px; height:34px; border-radius:50%; background:#0F5C58; border:1.5px solid #55897F;
+    display:flex; align-items:center; justify-content:center; font-weight:700; color:#fff; flex-shrink:0; font-size:.85rem;
+  }
+  .user-chip-name{font-size:.88rem; color:#fff; font-weight:700; line-height:1.2;}
+  .user-chip-sub{font-size:.76rem; color:#9FC6C1;}
+
+  main.content{flex:1; padding:40px 44px 80px; max-width:900px;}
+  .content-inner{max-width:820px;}
+  .eyebrow-link{background:none; border:none; color:var(--primary); font-weight:700; padding:0; margin-bottom:18px; display:inline-flex; align-items:center; gap:.4em; font-size:.95rem;}
+
+  /* ---------- Cards genéricos ---------- */
+  .card{
+    background:var(--surface); border-radius:var(--radius-m); box-shadow:var(--shadow); padding:26px 28px; margin-bottom:20px;
+  }
+  .grid-2{display:grid; grid-template-columns:1fr 1fr; gap:18px;}
+
+  /* Dashboard */
+  .greeting{font-size:1.7rem; margin-bottom:4px;}
+  .greeting-sub{color:var(--ink-soft); margin-bottom:28px;}
+  .stat-row{display:flex; gap:16px; flex-wrap:wrap; margin-bottom:8px;}
+  .stat-card{
+    flex:1; min-width:170px; background:var(--surface); border-radius:var(--radius-m); box-shadow:var(--shadow);
+    padding:20px 22px;
+  }
+  .stat-number{font-family:var(--font-display); font-size:2.1rem; color:var(--primary); font-weight:600;}
+  .stat-label{color:var(--ink-soft); font-size:.92rem; margin-top:2px;}
+  .stat-card.alert{background:var(--success-soft);}
+  .stat-card.alert .stat-number{color:var(--success);}
+  .quick-actions{display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:26px;}
+  .quick-card{
+    background:var(--surface); border:1.5px solid var(--border); border-radius:var(--radius-m);
+    padding:20px; text-align:left; display:flex; flex-direction:column; gap:6px;
+  }
+  .quick-card:hover{border-color:var(--primary); background:var(--primary-soft);}
+  .quick-card .qc-title{font-weight:700; font-size:1.02rem;}
+  .quick-card .qc-desc{font-size:.86rem; color:var(--ink-soft);}
+
+  /* Lista de especialidades */
+  .spec-list{display:flex; flex-direction:column; gap:10px;}
+  .list-item{
+    display:flex; align-items:center; gap:16px;
+    background:var(--surface); border:1.5px solid var(--border); border-radius:var(--radius-m);
+    padding:16px 18px; text-align:left; width:100%;
+  }
+  .list-item:hover{border-color:var(--primary);}
+  .spec-badge{
+    width:46px; height:46px; border-radius:50%; background:var(--primary-soft); color:var(--primary-dark);
+    display:flex; align-items:center; justify-content:center; font-weight:700; font-size:.86rem; flex-shrink:0;
+  }
+  .list-item-body{flex:1;}
+  .list-item-title{font-weight:700; font-size:1.02rem;}
+  .list-item-sub{font-size:.85rem; color:var(--ink-soft); margin-top:2px;}
+  .chip{
+    font-size:.78rem; font-weight:700; padding:.3em .7em; border-radius:99px; white-space:nowrap;
+  }
+  .chip-primary{background:var(--primary-soft); color:var(--primary-dark);}
+  .chip-warning{background:var(--warning-soft); color:var(--warning);}
+  .chip-urgent{background:var(--urgent-soft); color:var(--urgent);}
+  .chip-success{background:var(--success-soft); color:var(--success);}
+  .chip-muted{background:var(--surface-sunken); color:var(--ink-faint);}
+  .chevron{color:var(--ink-faint); font-size:1.3rem; flex-shrink:0;}
+
+  /* Fila detalhe */
+  .fila-hero{
+    border-radius:var(--radius-l); padding:30px 32px; margin-bottom:24px; color:#fff;
+    background:linear-gradient(135deg, var(--primary), var(--primary-dark));
+  }
+  .fila-hero.vez{background:linear-gradient(135deg, #2C7A4B, #1E5636);}
+  .fila-hero.ausente{background:var(--surface-sunken); color:var(--ink);}
+  .fila-hero-spec{font-size:1rem; opacity:.85; margin-bottom:4px; font-weight:700;}
+  .fila-hero-status{font-family:var(--font-display); font-size:1.9rem; font-weight:600;}
+  .position-row{display:flex; gap:18px; margin:22px 0; flex-wrap:wrap;}
+  .position-box{
+    background:rgba(255,255,255,.16); border-radius:var(--radius-m); padding:16px 20px; min-width:150px;
+  }
+  .position-box .num{font-family:var(--font-display); font-size:2rem; font-weight:600;}
+  .position-box .lbl{font-size:.82rem; opacity:.85; margin-top:2px;}
+  .progress-track{height:10px; background:rgba(255,255,255,.25); border-radius:99px; overflow:hidden; margin-top:6px;}
+  .progress-fill{height:100%; background:#fff; border-radius:99px;}
+  .agendamento-box{
+    background:var(--surface); border-radius:var(--radius-m); padding:22px 24px; margin-bottom:20px; box-shadow:var(--shadow);
+  }
+  .agendamento-row{display:flex; gap:22px; flex-wrap:wrap; margin-top:14px;}
+  .agendamento-item .lbl{font-size:.8rem; color:var(--ink-faint); font-weight:700; text-transform:none;}
+  .agendamento-item .val{font-size:1.05rem; font-weight:700; margin-top:2px;}
+
+  /* Feedback */
+  .stars{display:flex; gap:10px; margin:14px 0 22px;}
+  .star-btn{
+    width:46px; height:46px; border-radius:50%; border:1.5px solid var(--border); background:#fff;
+    font-size:1.3rem; display:flex; align-items:center; justify-content:center; color:var(--ink-faint);
+  }
+  .star-btn.selected{background:var(--warning-soft); border-color:var(--warning); color:var(--warning);}
+
+  /* FAQ */
+  .faq-item{border-bottom:1px solid var(--border); padding:16px 0;}
+  .faq-q{
+    width:100%; text-align:left; background:none; border:none; display:flex; justify-content:space-between; align-items:center;
+    font-weight:700; font-size:1rem; color:var(--ink); padding:0;
+  }
+  .faq-a{margin-top:10px; color:var(--ink-soft); display:none;}
+  .faq-item.open .faq-a{display:block;}
+  .faq-item.open .faq-plus{transform:rotate(45deg);}
+  .faq-plus{transition:transform .15s ease; font-size:1.3rem; color:var(--primary);}
+
+  /* Conta */
+  .data-row{display:flex; justify-content:space-between; padding:12px 0; border-bottom:1px solid var(--border);}
+  .data-row:last-child{border-bottom:none;}
+  .data-row .lbl{color:var(--ink-soft); font-weight:700; font-size:.92rem;}
+  .data-row .val{font-weight:700; text-align:right;}
+
+  /* Contato */
+  .contact-option{
+    display:flex; align-items:center; gap:16px; background:var(--surface); border:1.5px solid var(--border);
+    border-radius:var(--radius-m); padding:20px 22px; margin-bottom:14px;
+  }
+  .contact-icon{
+    width:46px; height:46px; border-radius:50%; background:var(--primary-soft); color:var(--primary-dark);
+    display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0;
+  }
+
+  .empty-state{
+    background:var(--surface); border:1.5px dashed var(--border); border-radius:var(--radius-m);
+    padding:40px 30px; text-align:center; color:var(--ink-soft);
+  }
+
+  /* Toast */
+  #toast{
+    position:fixed; bottom:26px; left:50%; transform:translateX(-50%) translateY(20px);
+    background:var(--ink); color:#fff; padding:14px 22px; border-radius:var(--radius-s);
+    font-weight:700; opacity:0; transition:all .25s ease; z-index:50; pointer-events:none;
+    box-shadow:var(--shadow);
+  }
+  #toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+
+  @media (max-width: 860px){
+    #app-shell.active{flex-direction:column;}
+    .sidebar{
+      width:100%; height:auto; position:sticky; top:0; z-index:20;
+      flex-direction:row; align-items:center; padding:12px 14px; overflow-x:auto;
+    }
+    .sidebar .wordmark, .sidebar .subwordmark, .sidebar-footer{display:none;}
+    .nav-item{flex-direction:column; gap:2px; font-size:.68rem; padding:.5em .6em; white-space:nowrap; margin-bottom:0;}
+    .nav-icon{font-size:1.2em;}
+    main.content{padding:24px 18px 60px;}
+    .grid-2{grid-template-columns:1fr;}
+    .quick-actions{grid-template-columns:1fr;}
+    .auth-card{padding:30px 22px;}
+  }
+</style>
+</head>
+<body>
+
+<div id="toast"></div>
+
+<!-- ===================== FLUXO DE AUTENTICAÇÃO ===================== -->
+<div id="auth-flow">
+
+  <!-- Boas-vindas -->
+  <section class="screen" id="screen-welcome">
+    <div class="auth-card welcome-hero" style="margin:0 auto;">
+      <div class="wordmark">FilaSUS</div>
+      <p>Acompanhe a fila do seu encaminhamento de saúde sem sair de casa, com previsão de espera e aviso na hora certa.</p>
+      <div class="welcome-actions">
+        <button class="btn btn-primary btn-block" onclick="nav('login')">Entrar</button>
+        <button class="btn btn-outline btn-block" onclick="nav('cadastro')">Criar cadastro</button>
+      </div>
+      <span class="badge-note">Protótipo de demonstração — TCC Sistemas de Informação</span>
+    </div>
+  </section>
+
+  <!-- Cadastro -->
+  <section class="screen hidden" id="screen-cadastro">
+    <div class="auth-card">
+      <div class="wordmark" style="font-size:1.6rem;">FilaSUS</div>
+      <h2>Criar cadastro</h2>
+      <p class="tagline">Preencha seus dados para acompanhar suas filas de atendimento.</p>
+
+      <div class="field"><label for="c-nome">Nome completo</label>
+        <input id="c-nome" type="text" value="Maria da Silva Souza"></div>
+      <div class="field"><label for="c-cpf">CPF</label>
+        <input id="c-cpf" type="text" value="123.456.789-00"></div>
+      <div class="field"><label for="c-tel">Telefone (com WhatsApp)</label>
+        <input id="c-tel" type="text" value="(81) 99999-1234"></div>
+      <div class="field"><label for="c-end">Endereço</label>
+        <input id="c-end" type="text" value="Sítio Bom Jesus, Zona Rural — Lagoa do Itaenga/PE"></div>
+      <div class="field"><label for="c-email">E-mail</label>
+        <input id="c-email" type="email" value="maria.silva@email.com"></div>
+      <div class="field"><label for="c-senha">Senha</label>
+        <input id="c-senha" type="password" value="senha123"></div>
+
+      <button class="btn btn-primary btn-block" onclick="concluirCadastro()">Cadastrar</button>
+      <div class="auth-switch">Já tem cadastro? <button onclick="nav('login')">Entrar</button></div>
+    </div>
+  </section>
+
+  <!-- Login -->
+  <section class="screen hidden" id="screen-login">
+    <div class="auth-card">
+      <div class="wordmark" style="font-size:1.6rem;">FilaSUS</div>
+      <h2>Entrar na sua conta</h2>
+      <p class="tagline">Consulte a posição das suas filas de atendimento.</p>
+
+      <div class="field"><label for="l-user">CPF ou e-mail</label>
+        <input id="l-user" type="text" value="maria.silva@email.com"></div>
+      <div class="field"><label for="l-senha">Senha</label>
+        <input id="l-senha" type="password" value="senha123"></div>
+
+      <button class="btn btn-primary btn-block" onclick="fazerLogin()">Entrar</button>
+      <div class="auth-switch">Ainda não tem cadastro? <button onclick="nav('cadastro')">Cadastre-se</button></div>
+    </div>
+  </section>
+
+</div>
+
+<!-- ===================== ÁREA LOGADA ===================== -->
+<div id="app-shell">
+  <aside class="sidebar">
+    <div class="wordmark">FilaSUS</div>
+    <span class="subwordmark">Fila pública de saúde</span>
+
+    <button class="nav-item" data-nav="dashboard" onclick="nav('dashboard')"><span class="nav-icon">⌂</span> Início</button>
+    <button class="nav-item" data-nav="especialidades" onclick="nav('especialidades')"><span class="nav-icon">☰</span> Consultar especialidade</button>
+    <button class="nav-item" data-nav="minhasfilas" onclick="nav('minhasfilas')"><span class="nav-icon">◷</span> Minhas filas</button>
+    <button class="nav-item" data-nav="conta" onclick="nav('conta')"><span class="nav-icon">◎</span> Meus dados</button>
+    <button class="nav-item" data-nav="faq" onclick="nav('faq')"><span class="nav-icon">?</span> Perguntas frequentes</button>
+    <button class="nav-item" data-nav="contato" onclick="nav('contato')"><span class="nav-icon">✆</span> Falar com a regulação</button>
+
+    <div class="sidebar-footer">
+      <div class="user-chip">
+        <div class="user-avatar" id="user-avatar">MS</div>
+        <div>
+          <div class="user-chip-name" id="user-chip-name">Maria da Silva</div>
+          <div class="user-chip-sub">Cadastro ativo</div>
+        </div>
+      </div>
+      <button class="nav-item" onclick="sair()"><span class="nav-icon">⏻</span> Sair</button>
+    </div>
+  </aside>
+
+  <main class="content">
+    <div class="content-inner">
+
+      <!-- Dashboard -->
+      <section class="screen" id="screen-dashboard">
+        <div class="greeting" id="dash-greeting">Olá, Maria 👋</div>
+        <div class="greeting-sub">Aqui está um resumo do seu acompanhamento no FilaSUS.</div>
+
+        <div class="stat-row">
+          <div class="stat-card">
+            <div class="stat-number" id="dash-total-filas">4</div>
+            <div class="stat-label">Encaminhamentos em acompanhamento</div>
+          </div>
+          <div class="stat-card alert">
+            <div class="stat-number">1</div>
+            <div class="stat-label">Atendimento marcado — ação necessária</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-number">4 dias</div>
+            <div class="stat-label">Menor previsão de espera (Dermatologia)</div>
+          </div>
+        </div>
+
+        <div class="quick-actions">
+          <button class="quick-card" onclick="nav('especialidades')">
+            <span class="qc-title">Consultar especialidade</span>
+            <span class="qc-desc">Veja a posição e a previsão de espera em qualquer uma das 10 especialidades.</span>
+          </button>
+          <button class="quick-card" onclick="nav('minhasfilas')">
+            <span class="qc-title">Minhas filas</span>
+            <span class="qc-desc">Todos os encaminhamentos que você está aguardando, em um só lugar.</span>
+          </button>
+          <button class="quick-card" onclick="nav('conta')">
+            <span class="qc-title">Meus dados</span>
+            <span class="qc-desc">Confira sua situação cadastral e seus dados pessoais.</span>
+          </button>
+          <button class="quick-card" onclick="nav('faq')">
+            <span class="qc-title">Perguntas frequentes</span>
+            <span class="qc-desc">Entenda como funciona a ordem de prioridade e o funcionamento da fila.</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Consultar especialidade -->
+      <section class="screen hidden" id="screen-especialidades">
+        <h2>Consultar especialidade</h2>
+        <p>Toque em uma especialidade para ver a posição atual e a previsão de atendimento.</p>
+        <div class="spec-list" id="spec-list"></div>
+      </section>
+
+      <!-- Detalhe da fila (conteúdo gerado via JS) -->
+      <section class="screen hidden" id="screen-fila-detail">
+        <button class="eyebrow-link" onclick="nav('especialidades')">← Voltar para especialidades</button>
+        <div id="fila-detail-content"></div>
+      </section>
+
+      <!-- Minhas filas -->
+      <section class="screen hidden" id="screen-minhasfilas">
+        <h2>Minhas filas</h2>
+        <p>Todas as especialidades em que você está aguardando atendimento.</p>
+        <div class="spec-list" id="minhasfilas-list"></div>
+      </section>
+
+      <!-- Feedback -->
+      <section class="screen hidden" id="screen-feedback">
+        <button class="eyebrow-link" onclick="nav('fila-detail', feedbackAlvo)">← Voltar</button>
+        <div class="card">
+          <h2 id="feedback-title">Como foi o seu atendimento?</h2>
+          <p>Seu retorno ajuda a melhorar a fila pública de saúde. Depois de enviar, você será removido desta fila.</p>
+          <label style="font-weight:700; font-size:.92rem;">Sua avaliação</label>
+          <div class="stars" id="stars-row"></div>
+          <div class="field">
+            <label for="feedback-texto">Comentário (opcional)</label>
+            <textarea id="feedback-texto" rows="4" placeholder="Conte como foi sua experiência no atendimento e no uso do sistema...">Fui bem atendida, mas a previsão de dias poderia ser mais precisa.</textarea>
+          </div>
+          <button class="btn btn-primary" onclick="enviarFeedback()">Enviar avaliação e sair da fila</button>
+        </div>
+      </section>
+
+      <!-- Confirmação pós-feedback -->
+      <section class="screen hidden" id="screen-feedback-confirm">
+        <div class="card" style="text-align:center; padding:48px 32px;">
+          <div style="font-size:2.4rem; margin-bottom:6px;">✓</div>
+          <h2 id="confirm-title">Você saiu da fila</h2>
+          <p>Obrigado por avaliar seu atendimento. Isso ajuda a Secretaria de Saúde a melhorar o serviço para todos.</p>
+          <button class="btn btn-primary" onclick="nav('minhasfilas')">Ver minhas filas</button>
+        </div>
+      </section>
+
+      <!-- Meus dados -->
+      <section class="screen hidden" id="screen-conta">
+        <h2>Meus dados</h2>
+        <p>Sua situação cadastral e informações pessoais no FilaSUS.</p>
+        <div class="card">
+          <span class="chip chip-success">Cadastro ativo</span>
+          <div style="margin-top:16px;">
+            <div class="data-row"><span class="lbl">Nome completo</span><span class="val" id="conta-nome">Maria da Silva Souza</span></div>
+            <div class="data-row"><span class="lbl">CPF</span><span class="val" id="conta-cpf">123.456.789-00</span></div>
+            <div class="data-row"><span class="lbl">Telefone</span><span class="val" id="conta-tel">(81) 99999-1234</span></div>
+            <div class="data-row"><span class="lbl">Endereço</span><span class="val" id="conta-end" style="max-width:260px;">Sítio Bom Jesus, Zona Rural — Lagoa do Itaenga/PE</span></div>
+            <div class="data-row"><span class="lbl">E-mail</span><span class="val" id="conta-email">maria.silva@email.com</span></div>
+            <div class="data-row"><span class="lbl">Recebe avisos por WhatsApp</span><span class="val">Sim</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="screen hidden" id="screen-faq">
+        <h2>Perguntas frequentes</h2>
+        <p>Tire suas dúvidas sobre o funcionamento da fila pública de saúde.</p>
+        <div class="card" id="faq-list"></div>
+      </section>
+
+      <!-- Contato -->
+      <section class="screen hidden" id="screen-contato">
+        <h2>Falar com a regulação</h2>
+        <p>Precisa de ajuda ou tem uma dúvida sobre o seu encaminhamento? Fale com a nossa equipe.</p>
+
+        <div class="contact-option">
+          <div class="contact-icon">✆</div>
+          <div style="flex:1;">
+            <div style="font-weight:700;">WhatsApp da Regulação</div>
+            <div style="color:var(--ink-soft); font-size:.9rem;">Atendimento de segunda a sexta, 7h às 17h</div>
+          </div>
+          <a class="btn btn-primary btn-sm" href="https://wa.me/5581999998888" target="_blank" rel="noopener">(81) 99999-8888</a>
+        </div>
+
+        <div class="contact-option">
+          <div class="contact-icon">✉</div>
+          <div style="flex:1;">
+            <div style="font-weight:700;">E-mail da Regulação</div>
+            <div style="color:var(--ink-soft); font-size:.9rem;">Resposta em até 3 dias úteis</div>
+          </div>
+          <a class="btn btn-outline btn-sm" href="mailto:regulacao@filasus.saude.gov.br">Enviar e-mail</a>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<script>
+/* ===================== DADOS DE EXEMPLO ===================== */
+const especialidades = [
+  {id:'pediatria', nome:'Pediatria', sigla:'PE'},
+  {id:'dermatologia', nome:'Dermatologia', sigla:'DE'},
+  {id:'odontologia', nome:'Odontologia', sigla:'OD'},
+  {id:'cardiologia', nome:'Cardiologia', sigla:'CA'},
+  {id:'urologia', nome:'Urologia', sigla:'UR'},
+  {id:'oftalmologia', nome:'Oftalmologia', sigla:'OF'},
+  {id:'ginecologia', nome:'Ginecologia', sigla:'GI'},
+  {id:'ortopedia', nome:'Ortopedia', sigla:'OR'},
+  {id:'psiquiatria', nome:'Psiquiatria', sigla:'PS'},
+  {id:'endocrinologia', nome:'Endocrinologia', sigla:'EN'},
+];
+
+// Estado da fila do usuário logado (mock). status: 'aguardando' | 'vez'
+let filaUsuario = {
+  dermatologia: {status:'aguardando', posicao:3, total:89, previsaoDias:4, prioridade:'regular'},
+  odontologia: {status:'vez', data:'05/09/2026', hora:'09:30', local:'UBS Centro — Sala 4, Lagoa do Itaenga/PE', prioridade:'regular'},
+  cardiologia: {status:'aguardando', posicao:12, total:340, previsaoDias:18, prioridade:'idoso'},
+  oftalmologia: {status:'aguardando', posicao:47, total:512, previsaoDias:35, prioridade:'regular'},
+  ortopedia: {status:'aguardando', posicao:5, total:220, previsaoDias:9, prioridade:'urgente'},
+};
+
+const prioridadeInfo = {
+  regular: {label:'Fila regular', chip:'chip-primary'},
+  idoso: {label:'Prioridade — Idoso (60+)', chip:'chip-warning'},
+  urgente: {label:'Prioridade — Urgência clínica', chip:'chip-urgent'},
+};
+
+const faqData = [
+  {q:'Como é definida a minha posição na fila?', a:'A posição segue a ordem de chegada do encaminhamento, ajustada por critérios de prioridade: urgência clínica indicada pelo médico, idade (60 anos ou mais) e tempo de espera acumulado. Casos mais urgentes avançam posições dentro da mesma especialidade.'},
+  {q:'A previsão de dias é exata?', a:'É uma estimativa, calculada com base no ritmo de atendimento recente daquela especialidade na sua região. Ela pode mudar se novos encaminhamentos urgentes entrarem na fila ou se a oferta de atendimento aumentar.'},
+  {q:'Vou ser avisado quando chegar minha vez?', a:'Sim. Você recebe uma mensagem no WhatsApp cadastrado e também pode consultar pelo site, na tela "Consultar especialidade" ou "Minhas filas", com a data, o horário e o local do atendimento.'},
+  {q:'O que acontece depois que eu realizo o atendimento?', a:'Após a data marcada, o sistema pede para você confirmar que o atendimento foi realizado e pede uma breve avaliação. Depois disso, você é removido automaticamente daquela fila.'},
+  {q:'Posso estar em mais de uma fila ao mesmo tempo?', a:'Sim. Cada encaminhamento médico gera uma fila própria por especialidade, e você pode acompanhar todas ao mesmo tempo na tela "Minhas filas".'},
+];
+
+let usuarioNome = 'Maria da Silva Souza';
+let feedbackAlvo = null;
+let notaSelecionada = 4;
+
+/* ===================== NAVEGAÇÃO ===================== */
+function nav(tela, param){
+  const authScreens = ['welcome','cadastro','login'];
+  document.getElementById('auth-flow').style.display = authScreens.includes(tela) ? 'flex' : 'none';
+  document.getElementById('app-shell').classList.toggle('active', !authScreens.includes(tela));
+
+  document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+  document.getElementById('screen-' + tela).classList.remove('hidden');
+
+  document.querySelectorAll('.nav-item[data-nav]').forEach(b => {
+    b.classList.toggle('active', b.dataset.nav === tela);
+  });
+
+  if(tela === 'especialidades') renderEspecialidades();
+  if(tela === 'minhasfilas') renderMinhasFilas();
+  if(tela === 'fila-detail') renderFilaDetail(param);
+  if(tela === 'faq') renderFaq();
+  if(tela === 'dashboard') atualizarDashboard();
+
+  window.scrollTo(0,0);
+}
+
+function concluirCadastro(){
+  usuarioNome = document.getElementById('c-nome').value || usuarioNome;
+  document.getElementById('l-user').value = document.getElementById('c-email').value;
+  document.getElementById('l-senha').value = document.getElementById('c-senha').value;
+  mostrarToast('Cadastro realizado com sucesso! Agora é só entrar.');
+  nav('login');
+}
+
+function fazerLogin(){
+  atualizarPerfilNaTela();
+  mostrarToast('Bem-vinda de volta, ' + primeiroNome() + '!');
+  nav('dashboard');
+}
+
+function sair(){
+  nav('welcome');
+}
+
+function primeiroNome(){
+  return usuarioNome.split(' ')[0];
+}
+
+function iniciais(nome){
+  const partes = nome.trim().split(' ');
+  return (partes[0][0] + (partes[1] ? partes[1][0] : '')).toUpperCase();
+}
+
+function atualizarPerfilNaTela(){
+  document.getElementById('user-chip-name').textContent = primeiroNome() + ' ' + (usuarioNome.split(' ')[1] || '');
+  document.getElementById('user-avatar').textContent = iniciais(usuarioNome);
+  document.getElementById('conta-nome').textContent = usuarioNome;
+}
+
+/* ===================== DASHBOARD ===================== */
+function atualizarDashboard(){
+  document.getElementById('dash-greeting').textContent = 'Olá, ' + primeiroNome() + ' 👋';
+  document.getElementById('dash-total-filas').textContent = Object.keys(filaUsuario).length;
+}
+
+/* ===================== LISTA DE ESPECIALIDADES ===================== */
+function renderEspecialidades(){
+  const box = document.getElementById('spec-list');
+  box.innerHTML = especialidades.map(e => {
+    const f = filaUsuario[e.id];
+    let sub, chip;
+    if(!f){
+      sub = 'Você não está na fila desta especialidade';
+      chip = '<span class="chip chip-muted">Sem fila ativa</span>';
+    } else if(f.status === 'vez'){
+      sub = 'Atendimento marcado — confira data e local';
+      chip = '<span class="chip chip-success">Sua vez chegou</span>';
+    } else {
+      sub = (f.posicao) + 'ª posição de ' + f.total + ' • previsão de ' + f.previsaoDias + ' dias';
+      chip = '<span class="chip ' + prioridadeInfo[f.prioridade].chip + '">' + prioridadeInfo[f.prioridade].label + '</span>';
+    }
+    return `
+      <button class="list-item" onclick="nav('fila-detail','${e.id}')">
+        <div class="spec-badge">${e.sigla}</div>
+        <div class="list-item-body">
+          <div class="list-item-title">${e.nome}</div>
+          <div class="list-item-sub">${sub}</div>
+        </div>
+        ${chip}
+        <span class="chevron">›</span>
+      </button>`;
+  }).join('');
+}
+
+/* ===================== MINHAS FILAS ===================== */
+function renderMinhasFilas(){
+  const box = document.getElementById('minhasfilas-list');
+  const ativos = especialidades.filter(e => filaUsuario[e.id]);
+  if(ativos.length === 0){
+    box.innerHTML = `<div class="empty-state">Você não está aguardando nenhum encaminhamento no momento.</div>`;
+    return;
+  }
+  box.innerHTML = ativos.map(e => {
+    const f = filaUsuario[e.id];
+    let sub, chip;
+    if(f.status === 'vez'){
+      sub = f.data + ' às ' + f.hora + ' • ' + f.local;
+      chip = '<span class="chip chip-success">Sua vez chegou</span>';
+    } else {
+      sub = (f.posicao) + 'ª posição de ' + f.total + ' • previsão de ' + f.previsaoDias + ' dias';
+      chip = '<span class="chip ' + prioridadeInfo[f.prioridade].chip + '">' + prioridadeInfo[f.prioridade].label + '</span>';
+    }
+    return `
+      <button class="list-item" onclick="nav('fila-detail','${e.id}')">
+        <div class="spec-badge">${e.sigla}</div>
+        <div class="list-item-body">
+          <div class="list-item-title">${e.nome}</div>
+          <div class="list-item-sub">${sub}</div>
+        </div>
+        ${chip}
+        <span class="chevron">›</span>
+      </button>`;
+  }).join('');
+}
+
+/* ===================== DETALHE DA FILA ===================== */
+let telaAtualEspecialidade = null;
+
+function renderFilaDetail(specId){
+  if(specId) telaAtualEspecialidade = specId;
+  const id = telaAtualEspecialidade;
+  const esp = especialidades.find(e => e.id === id);
+  const f = filaUsuario[id];
+  const box = document.getElementById('fila-detail-content');
+
+  if(!f){
+    box.innerHTML = `
+      <div class="fila-hero ausente">
+        <div class="fila-hero-spec">${esp.nome}</div>
+        <div class="fila-hero-status">Você não está presente na fila dessa especialidade</div>
+      </div>
+      <p>Se você recebeu um encaminhamento médico para ${esp.nome} recentemente, ele pode levar até 48 horas para aparecer aqui. Em caso de dúvida, fale com a regulação.</p>
+      <button class="btn btn-outline" onclick="nav('contato')">Falar com a regulação</button>
+    `;
+    return;
+  }
+
+  if(f.status === 'vez'){
+    box.innerHTML = `
+      <div class="fila-hero vez">
+        <div class="fila-hero-spec">${esp.nome}</div>
+        <div class="fila-hero-status">Chegou a sua vez! 🎉</div>
+      </div>
+      <div class="agendamento-box">
+        <h3 style="margin-bottom:2px;">Detalhes do atendimento</h3>
+        <p style="margin-bottom:0;">Compareça com um documento de identificação e o encaminhamento original.</p>
+        <div class="agendamento-row">
+          <div class="agendamento-item"><div class="lbl">Data</div><div class="val">${f.data}</div></div>
+          <div class="agendamento-item"><div class="lbl">Horário</div><div class="val">${f.hora}</div></div>
+          <div class="agendamento-item"><div class="lbl">Local</div><div class="val">${f.local}</div></div>
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="irParaFeedback('${id}')">Já realizei este atendimento</button>
+    `;
+    return;
+  }
+
+  const pct = Math.round(((f.total - f.posicao) / f.total) * 100);
+  box.innerHTML = `
+    <div class="fila-hero">
+      <div class="fila-hero-spec">${esp.nome}</div>
+      <div class="fila-hero-status">Aguardando atendimento</div>
+      <div class="position-row">
+        <div class="position-box">
+          <div class="num">${f.posicao}ª</div>
+          <div class="lbl">posição de ${f.total} pessoas</div>
+        </div>
+        <div class="position-box">
+          <div class="num">${f.previsaoDias} dias</div>
+          <div class="lbl">previsão até o atendimento</div>
+        </div>
+      </div>
+      <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>
+    </div>
+    <div class="card">
+      <span class="chip ${prioridadeInfo[f.prioridade].chip}">${prioridadeInfo[f.prioridade].label}</span>
+      <p style="margin-top:14px;">Assim que sua posição chegar à frente da fila, você recebe um aviso por WhatsApp com a data, o horário e o local do atendimento — e essa informação também aparece aqui.</p>
+    </div>
+  `;
+}
+
+/* ===================== FEEDBACK ===================== */
+function irParaFeedback(specId){
+  feedbackAlvo = specId;
+  notaSelecionada = 4;
+  const esp = especialidades.find(e => e.id === specId);
+  document.getElementById('feedback-title').textContent = 'Como foi seu atendimento de ' + esp.nome + '?';
+  renderStars();
+  nav('feedback');
+}
+
+function renderStars(){
+  const row = document.getElementById('stars-row');
+  row.innerHTML = '';
+  for(let i = 1; i <= 5; i++){
+    const b = document.createElement('button');
+    b.className = 'star-btn' + (i <= notaSelecionada ? ' selected' : '');
+    b.textContent = '★';
+    b.type = 'button';
+    b.onclick = () => { notaSelecionada = i; renderStars(); };
+    row.appendChild(b);
+  }
+}
+
+function enviarFeedback(){
+  const esp = especialidades.find(e => e.id === feedbackAlvo);
+  delete filaUsuario[feedbackAlvo];
+  document.getElementById('confirm-title').textContent = 'Você saiu da fila de ' + esp.nome;
+  nav('feedback-confirm');
+  mostrarToast('Avaliação enviada. Obrigado, ' + primeiroNome() + '!');
+}
+
+/* ===================== FAQ ===================== */
+function renderFaq(){
+  const box = document.getElementById('faq-list');
+  box.innerHTML = faqData.map((item, i) => `
+    <div class="faq-item" id="faq-${i}">
+      <button class="faq-q" onclick="toggleFaq(${i})">
+        <span>${item.q}</span>
+        <span class="faq-plus">+</span>
+      </button>
+      <div class="faq-a">${item.a}</div>
+    </div>
+  `).join('');
+}
+function toggleFaq(i){
+  document.getElementById('faq-' + i).classList.toggle('open');
+}
+
+/* ===================== TOAST ===================== */
+let toastTimer;
+function mostrarToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+/* ===================== INÍCIO ===================== */
+nav('welcome');
+</script>
+</body>
+</html>
