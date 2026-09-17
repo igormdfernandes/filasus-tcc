@@ -12,3 +12,68 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+model Usuario {
+  id             String         @id @default(uuid())
+  nome           String
+  cpf            String         @unique
+  telefone       String?
+  endereco       String?
+  email          String         @unique
+  senha          String
+  dataNascimento DateTime
+  criadoEm       DateTime       @default(now())
+  
+  filasDeEspera  FilaDeEspera[]
+}
+
+model Especialidade {
+  id            String         @id @default(uuid())
+  nome          String
+  sigla         String
+  criadoEm      DateTime       @default(now())
+
+  filasDeEspera FilaDeEspera[]
+}
+
+enum StatusFila {
+  AGUARDANDO
+  VEZ
+  CONCLUIDO
+}
+
+enum PrioridadeFila {
+  REGULAR
+  IDOSO
+  URGENTE
+}
+
+model FilaDeEspera {
+  id               String         @id @default(uuid())
+  status           StatusFila
+  prioridade       PrioridadeFila
+  posicaoAtual     Int
+  previsaoDias     Int
+  dataEntrada      DateTime
+  
+  usuarioId        String
+  usuario          Usuario        @relation(fields: [usuarioId], references: [id])
+  
+  especialidadeId  String
+  especialidade    Especialidade  @relation(fields: [especialidadeId], references: [id])
+
+  atendimentos     Atendimento[]
+}
+
+model Atendimento {
+  id              String       @id @default(uuid())
+  dataAgendada    String
+  horaAgendada    String
+  local           String
+  realizado       Boolean      @default(false)
+  avaliacao       Int?
+  comentario      String?
+  
+  filaDeEsperaId  String
+  filaDeEspera    FilaDeEspera @relation(fields: [filaDeEsperaId], references: [id])
+}
