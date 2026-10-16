@@ -20,7 +20,6 @@ model Usuario {
   telefone       String?
   endereco       String?
   email          String         @unique
-  senha          String
   dataNascimento DateTime
   criadoEm       DateTime       @default(now())
   
