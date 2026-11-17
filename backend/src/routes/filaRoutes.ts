@@ -1,15 +1,35 @@
 import { Router } from 'express';
-import { listarFila, aprovarConsulta, listarMinhasFilas } from '../controllers/filaController';
+import {
+  listarFila,
+  aprovarLoteMes,
+  adicionarSolicitacao,
+  listarMinhasFilas,
+  confirmarPresenca,
+  cancelarSolicitacao,
+  listarCancelamentos,
+} from '../controllers/filaController';
 
 const router = Router();
 
-// Rota GET /api/fila/paciente/:cpf (DEVE VIR PRIMEIRO)
+// Rota POST /api/fila/adicionar (Entrada no Posto)
+router.post('/adicionar', adicionarSolicitacao);
+
+// Rota GET /api/fila/cancelamentos (Auditoria RBAC - DEVE VIR ANTES DE /:sigla)
+router.get('/cancelamentos', listarCancelamentos);
+
+// Rota GET /api/fila/paciente/:cpf (DEVE VIR ANTES DE /:sigla)
 router.get('/paciente/:cpf', listarMinhasFilas);
+
+// Rota POST /api/fila/:id/confirmar-presenca (Confirmação de presença no agendamento)
+router.post('/:id/confirmar-presenca', confirmarPresenca);
+
+// Rota POST /api/fila/:id/cancelar (Cancelamento pelo paciente)
+router.post('/:id/cancelar', cancelarSolicitacao);
 
 // Rota GET /api/fila/:sigla
 router.get('/:sigla', listarFila);
 
-// Rota POST /api/fila/:sigla/aprovar/:cpf
-router.post('/:sigla/aprovar/:cpf', aprovarConsulta);
+// Rota POST /api/fila/:sigla/aprovar-lote
+router.post('/:sigla/aprovar-lote', aprovarLoteMes);
 
 export default router;

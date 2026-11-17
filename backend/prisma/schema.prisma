@@ -19,6 +19,7 @@ model Usuario {
   cpf            String         @unique
   telefone       String?
   endereco       String?
+  municipio      String         @default("Lagoa do Itaenga")
   email          String         @unique
   dataNascimento DateTime
   criadoEm       DateTime       @default(now())
@@ -30,6 +31,7 @@ model Especialidade {
   id            String         @id @default(uuid())
   nome          String
   sigla         String
+  vagasMensais  Int            @default(10)
   criadoEm      DateTime       @default(now())
 
   filasDeEspera FilaDeEspera[]
@@ -39,6 +41,7 @@ enum StatusFila {
   AGUARDANDO
   VEZ
   CONCLUIDO
+  CANCELADO
 }
 
 enum PrioridadeFila {
@@ -48,20 +51,22 @@ enum PrioridadeFila {
 }
 
 model FilaDeEspera {
-  id               String         @id @default(uuid())
-  status           StatusFila
-  prioridade       PrioridadeFila
-  posicaoAtual     Int
-  previsaoDias     Int
-  dataEntrada      DateTime
+  id                 String         @id @default(uuid())
+  status             StatusFila
+  prioridade         PrioridadeFila
+  posicaoAtual       Int
+  previsaoDias       Int
+  dataEntrada        DateTime
+  motivoCancelamento String?
+  dataCancelamento   DateTime?
   
-  usuarioId        String
-  usuario          Usuario        @relation(fields: [usuarioId], references: [id])
+  usuarioId          String
+  usuario            Usuario        @relation(fields: [usuarioId], references: [id])
   
-  especialidadeId  String
-  especialidade    Especialidade  @relation(fields: [especialidadeId], references: [id])
+  especialidadeId    String
+  especialidade      Especialidade  @relation(fields: [especialidadeId], references: [id])
 
-  atendimentos     Atendimento[]
+  atendimentos       Atendimento[]
 }
 
 model Atendimento {

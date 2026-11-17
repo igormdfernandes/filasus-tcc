@@ -1,34 +1,29 @@
 import { Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { fakerPT_BR as faker } from '@faker-js/faker';
+import {
+  ordenarECalcularFila,
+  obterGeresPorMunicipio,
+  GERES_PE,
+} from '../utils/regulacaoPE';
 
 const prisma = new PrismaClient();
-
-// Função auxiliar para calcular a idade exata com base na data atual
-const calcularIdade = (dataNascimento: Date): number => {
-  const hoje = new Date();
-  const nascimento = new Date(dataNascimento);
-  let idade = hoje.getFullYear() - nascimento.getFullYear();
-  const mes = hoje.getMonth() - nascimento.getMonth();
-
-  if (mes < 0 || (mes === 0 && hoje.getDate() < nascimento.getDate())) {
-    idade--;
-  }
-
-  return idade;
-};
 
 export const listarFila = async (req: Request, res: Response): Promise<any> => {
   try {
     const { sigla } = req.params;
+    let geresQuery = req.query.geres ? String(req.query.geres) : null;
 
-    // Busca todos os pacientes aguardando naquela especialidade
-    const fila = await prisma.filaDeEspera.findMany({
+    if (!geresQuery && req.query.municipio) {
+      geresQuery = obterGeresPorMunicipio(String(req.query.municipio)).geres;
+    }
+
+    const filaCompleta = await prisma.filaDeEspera.findMany({
       where: {
         status: 'AGUARDANDO',
         especialidade: {
-          sigla: sigla.toUpperCase()
-        }
+          sigla: sigla.toUpperCase(),
+        },
       },
       include: {
         usuario: {
@@ -36,63 +31,52 @@ export const listarFila = async (req: Request, res: Response): Promise<any> => {
             id: true,
             nome: true,
             cpf: true,
+            municipio: true,
             dataNascimento: true,
-          }
+          },
         },
-        especialidade: true
-      }
+        especialidade: true,
+      },
     });
 
-    if (!fila || fila.length === 0) {
+    if (!filaCompleta || filaCompleta.length === 0) {
       return res.status(200).json([]);
     }
 
-    // Realiza a ordenação em memória conforme as regras do SUS
-    const filaOrdenada = fila.sort((a, b) => {
-      // 1º Regra: Urgência (true antes de false)
-      const aUrgente = a.prioridade === 'URGENTE';
-      const bUrgente = b.prioridade === 'URGENTE';
-      
-      if (aUrgente && !bUrgente) return -1;
-      if (!aUrgente && bUrgente) return 1;
+    const vagasBase = filaCompleta[0].especialidade.vagasMensais;
+    const geresAlvo = geresQuery || 'II GERES';
 
-      // 2º Regra: Idoso >= 60 anos (true antes de false)
-      const aIdoso = calcularIdade(a.usuario.dataNascimento) >= 60;
-      const bIdoso = calcularIdade(b.usuario.dataNascimento) >= 60;
+    const filaGeres = filaCompleta.filter(
+      (p) => obterGeresPorMunicipio(p.usuario.municipio).geres === geresAlvo
+    );
 
-      if (aIdoso && !bIdoso) return -1;
-      if (!aIdoso && bIdoso) return 1;
+    if (filaGeres.length === 0) {
+      return res.status(200).json([]);
+    }
 
-      // 3º Regra: Data de entrada (mais antigos antes dos mais recentes)
-      return a.dataEntrada.getTime() - b.dataEntrada.getTime();
-    });
+    const filaCalculada = ordenarECalcularFila(filaGeres, vagasBase);
 
-    // Mapeamos para retornar a posição correta atualizada
-    const respostaFormatada = filaOrdenada.map((item, index) => ({
-      ...item,
-      posicaoCalculada: index + 1 // A posição em tempo real do paciente
-    }));
-
-    return res.status(200).json(respostaFormatada);
+    return res.status(200).json(filaCalculada);
   } catch (error) {
     console.error('Erro no listarFila:', error);
     return res.status(500).json({ error: 'Erro interno ao listar a fila.' });
   }
 };
 
-export const aprovarConsulta = async (req: Request, res: Response): Promise<any> => {
+export const aprovarLoteMes = async (req: Request, res: Response): Promise<any> => {
   try {
-    const { sigla, cpf } = req.params;
+    const { sigla } = req.params;
+    const geresAlvo = req.query.geres
+      ? String(req.query.geres)
+      : req.body?.geres
+      ? String(req.body.geres)
+      : 'II GERES';
 
-    // Busca o registro do paciente aguardando naquela especialidade
-    const filaRegistro = await prisma.filaDeEspera.findFirst({
+    const filaCompleta = await prisma.filaDeEspera.findMany({
       where: {
         status: 'AGUARDANDO',
         especialidade: {
           sigla: sigla.toUpperCase(),
-        },
-        usuario: {
-          cpf: cpf,
         },
       },
       include: {
@@ -101,54 +85,171 @@ export const aprovarConsulta = async (req: Request, res: Response): Promise<any>
       },
     });
 
-    if (!filaRegistro) {
-      return res.status(404).json({ error: 'Paciente não encontrado na fila de espera para esta especialidade.' });
+    if (!filaCompleta || filaCompleta.length === 0) {
+      return res.status(404).json({ error: 'Nenhum paciente aguardando nesta especialidade.' });
     }
 
-    // Atualiza o status na Fila para "VEZ" (Aprovado/Chegou a vez)
-    await prisma.filaDeEspera.update({
-      where: { id: filaRegistro.id },
-      data: { status: 'VEZ' },
-    });
+    const especialidade = filaCompleta[0].especialidade;
+    const vagasBase = especialidade.vagasMensais;
 
-    // Gera dados simulados do agendamento com Faker
-    const dataFutura = faker.date.soon({ days: 15 });
-    // Formata a data (DD/MM/YYYY)
-    const dataAgendada = dataFutura.toLocaleDateString('pt-BR');
-    
-    // Gera um horário comercial (08:00 às 17:45)
-    const horas = faker.number.int({ min: 8, max: 17 }).toString().padStart(2, '0');
-    const minutos = faker.helpers.arrayElement(['00', '15', '30', '45']);
-    const horaAgendada = `${horas}:${minutos}`;
-    
-    const medico = `Dr(a). ${faker.person.lastName()}`;
-    const local = 'Posto de Saúde Central';
+    const filaGeres = filaCompleta.filter(
+      (p) => obterGeresPorMunicipio(p.usuario.municipio).geres === geresAlvo
+    );
 
-    // Salva o atendimento simulado no banco de dados para consultas futuras
-    await prisma.atendimento.create({
-      data: {
-        dataAgendada,
-        horaAgendada,
-        local: `${local} - ${medico}`, // O schema só tem 'local', juntamos a sala/médico nele
-        filaDeEsperaId: filaRegistro.id,
-      }
-    });
+    if (filaGeres.length === 0) {
+      return res.status(404).json({
+        error: `Nenhum paciente aguardando em ${especialidade.nome} na ${geresAlvo}.`,
+      });
+    }
 
-    return res.status(200).json({
-      message: 'Consulta aprovada com sucesso!',
-      agendamento: {
-        paciente: filaRegistro.usuario.nome,
-        especialidade: filaRegistro.especialidade.nome,
+    const filaOrdenada = ordenarECalcularFila(filaGeres, vagasBase);
+    const loteParaAprovar = filaOrdenada.filter((item) => item.loteAtendimento === 1);
+
+    const pacientesAprovados = [];
+
+    for (const registro of loteParaAprovar) {
+      await prisma.filaDeEspera.update({
+        where: { id: registro.id },
+        data: {
+          status: 'VEZ',
+          posicaoAtual: registro.posicaoCalculada,
+          previsaoDias: registro.previsaoDias,
+        },
+      });
+
+      const dataFutura = faker.date.soon({ days: 15 });
+      const dataAgendada = dataFutura.toLocaleDateString('pt-BR');
+
+      const horas = faker.number.int({ min: 8, max: 17 }).toString().padStart(2, '0');
+      const minutos = faker.helpers.arrayElement(['00', '15', '30', '45']);
+      const horaAgendada = `${horas}:${minutos}`;
+
+      const medico = `Dr(a). ${faker.person.lastName()}`;
+      const infoGeres = obterGeresPorMunicipio(registro.usuario.municipio);
+      const local = `${infoGeres.unidadeReferencia} - Sede ${infoGeres.sede}`;
+
+      await prisma.atendimento.create({
+        data: {
+          dataAgendada,
+          horaAgendada,
+          local: `${local} | ${medico}`,
+          filaDeEsperaId: registro.id,
+        },
+      });
+
+      pacientesAprovados.push({
+        posicao: registro.posicaoCalculada,
+        nome: registro.usuario.nome,
+        cpf: registro.usuario.cpf,
+        prioridade: registro.prioridade,
+        municipio: registro.usuario.municipio,
+        geres: infoGeres.geres,
         dataAgendada,
         horaAgendada,
         local,
-        medico
-      }
+        medico,
+      });
+    }
+
+    return res.status(200).json({
+      message: `Lote mensal demográfico de ${especialidade.nome} (${geresAlvo}) regulado com sucesso!`,
+      geres: geresAlvo,
+      especialidade: especialidade.nome,
+      vagasMensais: filaOrdenada[0]?.vagasMensais || loteParaAprovar.length,
+      totalAprovados: pacientesAprovados.length,
+      aprovados: pacientesAprovados,
+    });
+  } catch (error) {
+    console.error('Erro no aprovarLoteMes:', error);
+    return res.status(500).json({ error: 'Erro interno ao aprovar o lote do mês.' });
+  }
+};
+
+export const adicionarSolicitacao = async (req: Request, res: Response): Promise<any> => {
+  try {
+    const { cpf, sigla, prioridade, geres, municipio } = req.body;
+
+    if (!cpf || !sigla || !prioridade) {
+      return res.status(400).json({
+        error: 'CPF, sigla da especialidade e prioridade são obrigatórios.',
+      });
+    }
+
+    const cpfLimpo = String(cpf).replace(/\D/g, '');
+
+    let usuario = await prisma.usuario.findUnique({
+      where: { cpf: cpfLimpo },
     });
 
+    const regiaoEncontrada = Object.values(GERES_PE).find((r) => r.geres === geres);
+    const municipioDefinido =
+      municipio || (regiaoEncontrada ? regiaoEncontrada.sede : 'Lagoa do Itaenga');
+
+    if (!usuario) {
+      usuario = await prisma.usuario.create({
+        data: {
+          cpf: cpfLimpo,
+          nome: faker.person.fullName(),
+          email: faker.internet.email(),
+          municipio: municipioDefinido,
+          dataNascimento:
+            prioridade === 'IDOSO'
+              ? faker.date.birthdate({ min: 60, max: 85, mode: 'age' })
+              : faker.date.birthdate({ min: 18, max: 58, mode: 'age' }),
+        },
+      });
+    } else if (municipio && usuario.municipio !== municipio) {
+      usuario = await prisma.usuario.update({
+        where: { id: usuario.id },
+        data: { municipio },
+      });
+    }
+
+    const especialidade = await prisma.especialidade.findFirst({
+      where: { sigla: String(sigla).toUpperCase() },
+    });
+
+    if (!especialidade) {
+      return res.status(404).json({ error: 'Especialidade não encontrada.' });
+    }
+
+    const jaNaFila = await prisma.filaDeEspera.findFirst({
+      where: {
+        usuarioId: usuario.id,
+        especialidadeId: especialidade.id,
+        status: 'AGUARDANDO',
+      },
+    });
+
+    if (jaNaFila) {
+      return res.status(400).json({
+        error: 'Este paciente já possui uma solicitação AGUARDANDO para esta especialidade.',
+      });
+    }
+
+    const novoRegistro = await prisma.filaDeEspera.create({
+      data: {
+        status: 'AGUARDANDO',
+        prioridade: prioridade as 'REGULAR' | 'IDOSO' | 'URGENTE',
+        posicaoAtual: 0,
+        previsaoDias: 30,
+        dataEntrada: new Date(),
+        usuarioId: usuario.id,
+        especialidadeId: especialidade.id,
+      },
+      include: {
+        usuario: true,
+        especialidade: true,
+      },
+    });
+
+    return res.status(201).json({
+      message: 'Solicitação adicionada à fila com sucesso!',
+      solicitacao: novoRegistro,
+    });
   } catch (error) {
-    console.error('Erro no aprovarConsulta:', error);
-    return res.status(500).json({ error: 'Erro interno ao aprovar a consulta.' });
+    console.error('Erro no adicionarSolicitacao:', error);
+    return res.status(500).json({ error: 'Erro interno ao adicionar solicitação na fila.' });
   }
 };
 
@@ -156,15 +257,16 @@ export const listarMinhasFilas = async (req: Request, res: Response): Promise<an
   try {
     const { cpf } = req.params;
 
-    // Busca apenas as especialidades que o paciente está aguardando
     const minhasFilas = await prisma.filaDeEspera.findMany({
       where: {
         usuario: { cpf },
-        status: 'AGUARDANDO'
+        status: { in: ['AGUARDANDO', 'VEZ'] },
       },
       include: {
         especialidade: true,
-      }
+        usuario: true,
+        atendimentos: true,
+      },
     });
 
     if (!minhasFilas || minhasFilas.length === 0) {
@@ -173,56 +275,289 @@ export const listarMinhasFilas = async (req: Request, res: Response): Promise<an
 
     const resultadoFinal = [];
 
-    // Para cada especialidade, precisamos calcular a posição real do usuário
     for (const minhaFila of minhasFilas) {
-      // Busca todos os pacientes (concorrentes) da mesma fila
+      const infoGeres = obterGeresPorMunicipio(minhaFila.usuario.municipio);
+      const vagasBase = minhaFila.especialidade.vagasMensais;
+
+      if (minhaFila.status === 'VEZ') {
+        const ultimoAtendimento =
+          minhaFila.atendimentos[minhaFila.atendimentos.length - 1] || null;
+
+        let localLimpo = `${infoGeres.unidadeReferencia} - Sede ${infoGeres.sede}`;
+        let medicoExtraido = 'Equipe Médica Especializada';
+
+        if (ultimoAtendimento?.local) {
+          if (ultimoAtendimento.local.includes(' | ')) {
+            const partes = ultimoAtendimento.local.split(' | ');
+            localLimpo = partes[0];
+            medicoExtraido = partes[1] || medicoExtraido;
+          } else if (ultimoAtendimento.local.includes(' - Dr(a). ')) {
+            const partes = ultimoAtendimento.local.split(' - Dr(a). ');
+            localLimpo = partes[0];
+            medicoExtraido = `Dr(a). ${partes[1]}`;
+          } else {
+            localLimpo = ultimoAtendimento.local;
+          }
+        }
+
+        const presencaConfirmada = Boolean(
+          ultimoAtendimento?.comentario === 'PRESENCA_CONFIRMADA' ||
+            ultimoAtendimento?.realizado
+        );
+
+        resultadoFinal.push({
+          id: minhaFila.id,
+          status: 'VEZ',
+          presencaConfirmada,
+          especialidade: {
+            nome: minhaFila.especialidade.nome,
+            sigla: minhaFila.especialidade.sigla,
+            vagasMensais: vagasBase,
+          },
+          prioridade: minhaFila.prioridade,
+          geres: infoGeres.geres,
+          sedeGeres: infoGeres.sede,
+          municipio: minhaFila.usuario.municipio,
+          dataEntrada: minhaFila.dataEntrada,
+          atendimento: ultimoAtendimento
+            ? {
+                id: ultimoAtendimento.id,
+                dataAgendada: ultimoAtendimento.dataAgendada,
+                horaAgendada: ultimoAtendimento.horaAgendada,
+                local: localLimpo,
+                medico: medicoExtraido,
+                presencaConfirmada,
+              }
+            : null,
+        });
+        continue;
+      }
+
       const filaCompleta = await prisma.filaDeEspera.findMany({
         where: {
           status: 'AGUARDANDO',
-          especialidadeId: minhaFila.especialidadeId
+          especialidadeId: minhaFila.especialidadeId,
         },
         include: {
           usuario: {
-            select: { id: true, nome: true, cpf: true, dataNascimento: true }
-          }
-        }
-      });
-
-      // Ordena a fila usando a nossa mesmíssima lógica rigorosa do SUS
-      const filaOrdenada = filaCompleta.sort((a, b) => {
-        const aUrgente = a.prioridade === 'URGENTE';
-        const bUrgente = b.prioridade === 'URGENTE';
-        if (aUrgente && !bUrgente) return -1;
-        if (!aUrgente && bUrgente) return 1;
-
-        const aIdoso = calcularIdade(a.usuario.dataNascimento) >= 60;
-        const bIdoso = calcularIdade(b.usuario.dataNascimento) >= 60;
-        if (aIdoso && !bIdoso) return -1;
-        if (!aIdoso && bIdoso) return 1;
-
-        return a.dataEntrada.getTime() - b.dataEntrada.getTime();
-      });
-
-      // Encontra em qual "index" nosso usuário parou após a ordenação justa
-      const myIndex = filaOrdenada.findIndex(item => item.id === minhaFila.id);
-      
-      resultadoFinal.push({
-        id: minhaFila.id,
-        especialidade: {
-          nome: minhaFila.especialidade.nome,
-          sigla: minhaFila.especialidade.sigla
+            select: {
+              id: true,
+              nome: true,
+              cpf: true,
+              municipio: true,
+              dataNascimento: true,
+            },
+          },
         },
-        posicaoCalculada: myIndex + 1, // +1 porque array começa do zero
-        total: filaOrdenada.length,
-        prioridade: minhaFila.prioridade,
-        dataEntrada: minhaFila.dataEntrada
       });
+
+      const filaDaMesmaGeres = filaCompleta.filter(
+        (p) => obterGeresPorMunicipio(p.usuario.municipio).geres === infoGeres.geres
+      );
+
+      const filaOrdenada = ordenarECalcularFila(filaDaMesmaGeres, vagasBase);
+      const meuRegistroCalculado = filaOrdenada.find((item) => item.id === minhaFila.id);
+
+      if (meuRegistroCalculado) {
+        resultadoFinal.push({
+          id: minhaFila.id,
+          status: 'AGUARDANDO',
+          especialidade: {
+            nome: minhaFila.especialidade.nome,
+            sigla: minhaFila.especialidade.sigla,
+            vagasMensais: meuRegistroCalculado.vagasMunicipio || vagasBase,
+          },
+          vagasMensais: meuRegistroCalculado.vagasMunicipio || vagasBase,
+          vagasTotaisGeres: meuRegistroCalculado.vagasMensais,
+          posicaoCalculada: meuRegistroCalculado.posicaoCalculada,
+          total: filaOrdenada.length,
+          prioridade: minhaFila.prioridade,
+          previsaoDias: meuRegistroCalculado.previsaoDias,
+          textoPrevisao: meuRegistroCalculado.textoPrevisao,
+          geres: infoGeres.geres,
+          sedeGeres: infoGeres.sede,
+          municipio: minhaFila.usuario.municipio,
+          dataEntrada: minhaFila.dataEntrada,
+        });
+      }
     }
 
     return res.status(200).json(resultadoFinal);
-
   } catch (error) {
     console.error('Erro no listarMinhasFilas:', error);
     return res.status(500).json({ error: 'Erro interno ao listar minhas filas.' });
   }
 };
+
+export const confirmarPresenca = async (req: Request, res: Response): Promise<any> => {
+  try {
+    const { id } = req.params;
+
+    const registro = await prisma.filaDeEspera.findUnique({
+      where: { id },
+      include: { atendimentos: true },
+    });
+
+    if (!registro) {
+      return res.status(404).json({ error: 'Agendamento não encontrado.' });
+    }
+
+    await prisma.atendimento.updateMany({
+      where: { filaDeEsperaId: id },
+      data: {
+        comentario: 'PRESENCA_CONFIRMADA',
+      },
+    });
+
+    return res.status(200).json({
+      message: 'Presença confirmada com sucesso! Aguardando o dia do atendimento.',
+      presencaConfirmada: true,
+    });
+  } catch (error) {
+    console.error('Erro no confirmarPresenca:', error);
+    return res.status(500).json({ error: 'Erro interno ao confirmar presença.' });
+  }
+};
+
+export const cancelarSolicitacao = async (req: Request, res: Response): Promise<any> => {
+  try {
+    const { id } = req.params;
+    const { motivo, posConfirmacao } = req.body;
+
+    if (!motivo || !String(motivo).trim()) {
+      return res.status(400).json({
+        error: 'É obrigatório informar o motivo do cancelamento.',
+      });
+    }
+
+    const registro = await prisma.filaDeEspera.findUnique({
+      where: { id },
+      include: { especialidade: true, usuario: true, atendimentos: true },
+    });
+
+    if (!registro) {
+      return res.status(404).json({ error: 'Solicitação não encontrada na fila.' });
+    }
+
+    const jaTinhaConfirmado =
+      Boolean(posConfirmacao) ||
+      registro.atendimentos?.some(
+        (a) => a.comentario === 'PRESENCA_CONFIRMADA' || a.realizado
+      );
+
+    if (jaTinhaConfirmado && registro.atendimentos?.length > 0) {
+      await prisma.atendimento.updateMany({
+        where: { filaDeEsperaId: id },
+        data: { comentario: 'PRESENCA_CONFIRMADA' },
+      });
+    }
+
+    const motivoLimpo = String(motivo).trim();
+    const motivoSalvo = jaTinhaConfirmado
+      ? `[★ PÓS-CONFIRMAÇÃO] ${motivoLimpo}`
+      : motivoLimpo;
+
+    const atualizado = await prisma.filaDeEspera.update({
+      where: { id },
+      data: {
+        status: 'CANCELADO',
+        motivoCancelamento: motivoSalvo,
+        dataCancelamento: new Date(),
+      },
+      include: {
+        usuario: true,
+        especialidade: true,
+      },
+    });
+
+    return res.status(200).json({
+      message: 'Solicitação cancelada com sucesso.',
+      solicitacao: atualizado,
+      canceladoAposConfirmacao: jaTinhaConfirmado,
+    });
+  } catch (error) {
+    console.error('Erro no cancelarSolicitacao:', error);
+    return res.status(500).json({ error: 'Erro interno ao cancelar solicitação.' });
+  }
+};
+
+export const listarCancelamentos = async (req: Request, res: Response): Promise<any> => {
+  try {
+    const municipio = req.query.municipio ? String(req.query.municipio) : '';
+    const geres = req.query.geres ? String(req.query.geres) : '';
+    const perfil = req.query.perfil ? String(req.query.perfil) : '';
+
+    const cancelados = await prisma.filaDeEspera.findMany({
+      where: {
+        status: 'CANCELADO',
+      },
+      include: {
+        usuario: {
+          select: {
+            id: true,
+            nome: true,
+            cpf: true,
+            municipio: true,
+          },
+        },
+        especialidade: {
+          select: {
+            id: true,
+            nome: true,
+            sigla: true,
+          },
+        },
+        atendimentos: true,
+      },
+      orderBy: {
+        dataCancelamento: 'desc',
+      },
+    });
+
+    let filtrados = cancelados;
+
+    if (perfil === 'admin_geres' && geres) {
+      filtrados = cancelados.filter(
+        (item) => obterGeresPorMunicipio(item.usuario.municipio).geres === geres
+      );
+    } else if (perfil === 'atendente_cidade' && municipio) {
+      filtrados = cancelados.filter(
+        (item) =>
+          item.usuario.municipio.trim().toLowerCase() === municipio.trim().toLowerCase()
+      );
+    }
+
+    const formatados = filtrados.map((item) => {
+      const prefixo = '[★ PÓS-CONFIRMAÇÃO] ';
+      const temPrefixo = item.motivoCancelamento?.startsWith(prefixo) || false;
+      const temAtendimentoConfirmado =
+        item.atendimentos?.some(
+          (a) => a.comentario === 'PRESENCA_CONFIRMADA' || a.realizado
+        ) || false;
+
+      const canceladoAposConfirmacao = temPrefixo || temAtendimentoConfirmado;
+      const motivoLimpo = temPrefixo
+        ? item.motivoCancelamento!.slice(prefixo.length)
+        : item.motivoCancelamento;
+
+      const ultimoAtendimento =
+        item.atendimentos && item.atendimentos.length > 0
+          ? item.atendimentos[item.atendimentos.length - 1]
+          : null;
+
+      return {
+        ...item,
+        motivoCancelamento: motivoLimpo,
+        canceladoAposConfirmacao,
+        dataAgendadaExame: ultimoAtendimento?.dataAgendada || null,
+        horaAgendadaExame: ultimoAtendimento?.horaAgendada || null,
+      };
+    });
+
+    return res.status(200).json(formatados);
+  } catch (error) {
+    console.error('Erro no listarCancelamentos:', error);
+    return res.status(500).json({ error: 'Erro interno ao listar cancelamentos.' });
+  }
+};
+

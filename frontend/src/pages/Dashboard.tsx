@@ -1,12 +1,39 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import { ModalAviso } from '../components/ModalAviso';
 
 export function Dashboard() {
   const navigate = useNavigate();
-  const [userName, setUserName] = useState('');
+  const [usuario, setUsuario] = useState<any | null>(null);
   const [filas, setFilas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [presencasConfirmadas, setPresencasConfirmadas] = useState<Record<string, boolean>>(() => {
+    try {
+      const salvo = localStorage.getItem('@FilaSUS:presencas');
+      return salvo ? JSON.parse(salvo) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [confirmandoId, setConfirmandoId] = useState<string | null>(null);
+
+  const [itemParaCancelar, setItemParaCancelar] = useState<any | null>(null);
+  const [motivoCancelamento, setMotivoCancelamento] = useState('');
+  const [erroMotivo, setErroMotivo] = useState('');
+  const [cancelando, setCancelando] = useState(false);
+
+  const [avisoModal, setAvisoModal] = useState<{
+    aberto: boolean;
+    titulo: string;
+    mensagem: string;
+    tipo: 'sucesso' | 'erro' | 'info';
+  }>({
+    aberto: false,
+    titulo: '',
+    mensagem: '',
+    tipo: 'info',
+  });
 
   useEffect(() => {
     const userStr = localStorage.getItem('@FilaSUS:user');
@@ -15,13 +42,24 @@ export function Dashboard() {
       return;
     }
     const user = JSON.parse(userStr);
-    setUserName(user.nome.split(' ')[0]);
+    setUsuario(user);
 
-    // Busca a posição real do paciente puxando do backend
     const fetchMinhasFilas = async () => {
       try {
         const response = await api.get('/fila/paciente/' + user.cpf);
-        setFilas(response.data);
+        const lista = response.data || [];
+        setFilas(lista);
+
+        setPresencasConfirmadas((prev) => {
+          const novo = { ...prev };
+          for (const item of lista) {
+            if (item.presencaConfirmada || item.atendimento?.presencaConfirmada) {
+              novo[item.id] = true;
+            }
+          }
+          localStorage.setItem('@FilaSUS:presencas', JSON.stringify(novo));
+          return novo;
+        });
       } catch (error) {
         console.error('Erro ao buscar as filas:', error);
       } finally {
@@ -38,84 +76,369 @@ export function Dashboard() {
     navigate('/');
   };
 
+  const handleConfirmarPresenca = async (item: any) => {
+    try {
+      setConfirmandoId(item.id);
+      await api.post(`/fila/${item.id}/confirmar-presenca`);
+    } catch (error) {
+      console.error('Aviso ao persistir confirmação no servidor:', error);
+    } finally {
+      setPresencasConfirmadas((prev) => {
+        const atualizado = { ...prev, [item.id]: true };
+        localStorage.setItem('@FilaSUS:presencas', JSON.stringify(atualizado));
+        return atualizado;
+      });
+      setConfirmandoId(null);
+      setAvisoModal({
+        aberto: true,
+        titulo: `Presença confirmada — ${item.especialidade.nome}`,
+        mensagem: `Comparecimento confirmado para ${item.atendimento?.dataAgendada || 'data agendada'} às ${item.atendimento?.horaAgendada || ''}. Apresente documento de identificação com foto, Cartão SUS e encaminhamento médico na unidade.`,
+        tipo: 'sucesso',
+      });
+    }
+  };
+
+  const handleConfirmarCancelamentoAgendado = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!itemParaCancelar) return;
+
+    const motivoLimpo = motivoCancelamento.trim();
+    if (!motivoLimpo) {
+      setErroMotivo('Informe a justificativa do cancelamento.');
+      return;
+    }
+
+    const nomeEsp = itemParaCancelar.especialidade?.nome || 'Especialidade';
+    const idCancelado = itemParaCancelar.id;
+
+    try {
+      setCancelando(true);
+      setErroMotivo('');
+      await api.post(`/fila/${idCancelado}/cancelar`, {
+        motivo: motivoLimpo,
+        posConfirmacao: true,
+      });
+
+      setFilas((prev) => prev.filter((f) => f.id !== idCancelado));
+      setCancelando(false);
+      setItemParaCancelar(null);
+      setMotivoCancelamento('');
+
+      setAvisoModal({
+        aberto: true,
+        titulo: `Agendamento cancelado — ${nomeEsp}`,
+        mensagem:
+          'O cancelamento e a justificativa informada foram registrados no histórico da Central de Regulação.',
+        tipo: 'sucesso',
+      });
+    } catch (error: any) {
+      console.error('Erro ao cancelar agendamento:', error);
+      setCancelando(false);
+      const msg =
+        error.response?.data?.error || 'Não foi possível cancelar o agendamento.';
+      setErroMotivo(msg);
+    }
+  };
+
+  const agendadas = filas.filter((f) => f.status === 'VEZ');
+  const aguardando = filas.filter((f) => f.status === 'AGUARDANDO');
+
   return (
-    <div className="min-h-screen bg-bg font-body flex flex-col md:flex-row">
-      {/* Sidebar Lateral */}
-      <aside className="w-full md:w-[238px] bg-primary-dark text-[#EAF2F0] flex flex-col p-6 sticky top-0 h-auto md:h-screen shrink-0">
-        <div className="font-display italic font-semibold text-[1.6rem] text-white mb-1 px-2">FilaSUS</div>
-        <span className="text-[#9FC6C1] text-[0.8rem] px-2 block mb-8">Fila pública de saúde</span>
-        
-        <div className="mt-auto pt-4 border-t border-white/10 hidden md:block">
-          <button 
-            onClick={handleLogout}
-            className="flex items-center gap-2 px-3 py-2 text-[0.98rem] font-bold w-full text-left hover:bg-white/10 rounded-lg transition-colors"
+    <div className="min-h-screen bg-bg flex flex-col md:flex-row">
+      {/* Menu Lateral Formal */}
+      <aside className="w-full md:w-[220px] bg-primary-dark text-white flex flex-col p-5 md:h-screen md:sticky md:top-0 shrink-0">
+        <div className="border-b border-white/15 pb-3 mb-4">
+          <div className="font-bold text-[1.1rem] tracking-tight">FilaSUS PE</div>
+          <div className="text-[#B8D4D0] text-[0.75rem]">Portal do Cidadão</div>
+        </div>
+
+        <nav className="flex md:flex-col gap-1 text-[0.85rem]">
+          <button
+            onClick={() => navigate('/dashboard')}
+            className="px-3 py-2 rounded bg-white/15 text-white font-semibold text-left cursor-pointer"
           >
-            <span className="text-[1.05em] w-6 text-center">⏻</span> Sair
+            Minhas Solicitações
+          </button>
+          <button
+            onClick={() => navigate('/perfil')}
+            className="px-3 py-2 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
+          >
+            Dados Cadastrais
+          </button>
+          <button
+            onClick={() => navigate('/faq')}
+            className="px-3 py-2 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
+          >
+            Perguntas Frequentes
+          </button>
+          <button
+            onClick={() => navigate('/contato')}
+            className="px-3 py-2 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
+          >
+            Canais de Atendimento
+          </button>
+        </nav>
+
+        <div className="mt-4 md:mt-auto pt-3 border-t border-white/15">
+          <button
+            onClick={handleLogout}
+            className="px-3 py-1.5 text-[0.82rem] text-[#D0E4E1] hover:text-white hover:bg-white/10 rounded w-full text-left transition-colors cursor-pointer"
+          >
+            Encerrar sessão
           </button>
         </div>
       </aside>
 
-      {/* Conteúdo Central */}
-      <main className="flex-1 p-6 md:px-11 md:py-10 max-w-[900px]">
-        <div className="mb-8">
-          <h1 className="text-[1.7rem] font-display font-semibold text-ink mb-1">
-            Olá, {userName} 👋
-          </h1>
-          <p className="text-ink-soft text-[1.02rem]">
-            Aqui está um resumo do seu acompanhamento no FilaSUS.
-          </p>
-        </div>
-
-        {/* Linha de Indicadores */}
-        <div className="flex flex-wrap gap-4 mb-8">
-          <div className="flex-1 min-w-[170px] bg-surface rounded-[14px] shadow-sm p-5 border border-border/50">
-            <div className="font-display text-[2.1rem] text-primary font-semibold leading-none">
-              {loading ? '-' : filas.length}
-            </div>
-            <div className="text-ink-soft text-[0.92rem] mt-1">Encaminhamentos em acompanhamento</div>
+      {/* Conteúdo Principal */}
+      <main className="flex-1 p-6 md:px-10 md:py-8 max-w-[920px]">
+        <header className="border-b border-border pb-4 mb-6 flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+          <div>
+            <h1 className="text-[1.25rem] font-bold text-ink">
+              Acompanhamento de Solicitações
+            </h1>
+            <p className="text-ink-soft text-[0.84rem] mt-0.5">
+              Paciente: <strong className="text-ink">{usuario?.nome}</strong> | Município: <strong className="text-ink">{usuario?.municipio || 'Lagoa do Itaenga'}</strong>
+            </p>
           </div>
-        </div>
-
-        {/* Lista Real Dinâmica */}
-        <h2 className="text-xl font-display font-semibold text-ink mb-4">Minhas filas</h2>
-        
-        {loading ? (
-          <div className="text-ink-soft font-medium animate-pulse">Consultando bases de saúde. Aguarde...</div>
-        ) : filas.length === 0 ? (
-          <div className="bg-surface border-[1.5px] border-dashed border-border rounded-[14px] p-10 text-center text-ink-soft">
-            Você não está aguardando nenhum encaminhamento no momento.
+          <div className="text-[0.8rem] text-ink-soft">
+            Em espera: <strong>{loading ? '-' : aguardando.length}</strong> | Agendadas: <strong>{loading ? '-' : agendadas.length}</strong>
           </div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {filas.map((fila) => (
-              <div 
-                key={fila.id} 
-                className="flex items-center gap-4 bg-surface border-[1.5px] border-border rounded-[14px] p-4 w-full"
-              >
-                <div className="w-[46px] h-[46px] rounded-full bg-primary-soft text-primary-dark flex items-center justify-center font-bold text-[0.86rem] shrink-0">
-                  {fila.especialidade.sigla}
-                </div>
-                <div className="flex-1">
-                  <div className="font-bold text-[1.02rem] text-ink">{fila.especialidade.nome}</div>
-                  <div className="text-[0.85rem] text-ink-soft mt-0.5">
-                    {fila.posicaoCalculada}ª posição de {fila.total}
+        </header>
+
+        {/* Seção Compacta de Consultas Agendadas (Status === 'VEZ') */}
+        {!loading && agendadas.length > 0 && (
+          <section className="mb-7">
+            <h2 className="text-[0.95rem] font-bold text-ink uppercase tracking-wider mb-2.5">
+              Atendimentos Agendados pela Regulação
+            </h2>
+
+            <div className="bg-surface border border-border rounded-md divide-y divide-border">
+              {agendadas.map((item) => {
+                const confirmada = Boolean(presencasConfirmadas[item.id]);
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-4 border-l-4 ${
+                      confirmada ? 'border-l-primary' : 'border-l-success'
+                    }`}
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <span className="font-bold text-[0.95rem] text-ink">
+                            {item.especialidade.nome} ({item.especialidade.sigla})
+                          </span>
+                          <span
+                            className={`text-[0.74rem] font-semibold px-2 py-0.5 rounded ${
+                              confirmada
+                                ? 'bg-primary-soft text-primary-dark'
+                                : 'bg-success-soft text-success'
+                            }`}
+                          >
+                            {confirmada
+                              ? 'Presença confirmada — Aguardando data do atendimento'
+                              : 'Vaga liberada — Confirmação pendente'}
+                          </span>
+                        </div>
+
+                        <p className="text-[0.83rem] text-ink-soft">
+                          Data: <strong className="text-ink">{item.atendimento?.dataAgendada || 'A definir'}</strong> às{' '}
+                          <strong className="text-ink">{item.atendimento?.horaAgendada || 'A definir'}</strong> | Profissional:{' '}
+                          <strong className="text-ink">{item.atendimento?.medico || 'Equipe Médica'}</strong> | Local:{' '}
+                          <strong className="text-ink">
+                            {item.atendimento?.local || `Unidade Regional (${item.geres})`}
+                          </strong>
+                        </p>
+
+                        <p className="text-[0.78rem] text-ink-faint">
+                          {confirmada
+                            ? 'Compareça com 30 minutos de antecedência portando documento com foto, Cartão SUS e guia de encaminhamento.'
+                            : `Regulação ${item.geres} (Sede ${item.sedeGeres}). Confirme sua presença para validar o agendamento.`}
+                        </p>
+                      </div>
+
+                      <div className="shrink-0 self-start md:self-center">
+                        {!confirmada ? (
+                          <button
+                            onClick={() => handleConfirmarPresenca(item)}
+                            disabled={confirmandoId === item.id}
+                            className="bg-success hover:opacity-90 disabled:opacity-50 text-white font-semibold text-[0.82rem] px-3.5 py-1.5 rounded transition-opacity cursor-pointer"
+                          >
+                            {confirmandoId === item.id
+                              ? 'Confirmando...'
+                              : 'Confirmar presença'}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setMotivoCancelamento('');
+                              setErroMotivo('');
+                              setItemParaCancelar(item);
+                            }}
+                            className="border border-urgent text-urgent hover:bg-urgent-soft font-semibold text-[0.8rem] px-3 py-1.5 rounded transition-colors cursor-pointer"
+                          >
+                            Cancelar comparecimento
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <span className={`text-[0.78rem] font-bold px-[0.7em] py-[0.3em] rounded-full whitespace-nowrap ${
-                    fila.prioridade === 'IDOSO' ? 'bg-warning-soft text-warning' : 
-                    fila.prioridade === 'URGENTE' ? 'bg-urgent-soft text-urgent' :
-                    'bg-primary-soft text-primary-dark'
-                  }`}>
-                    {fila.prioridade === 'IDOSO' ? 'Prioridade — Idoso (60+)' : 
-                     fila.prioridade === 'URGENTE' ? 'Urgência clínica' : 'Fila regular'}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
+                );
+              })}
+            </div>
+          </section>
         )}
+
+        {/* Tabela Formal de Solicitações em Fila de Espera */}
+        <section>
+          <h2 className="text-[0.95rem] font-bold text-ink uppercase tracking-wider mb-2.5">
+            Solicitações em Fila de Espera
+          </h2>
+
+          {loading ? (
+            <p className="text-ink-soft text-[0.85rem] py-4">
+              Consultando registros na base estadual...
+            </p>
+          ) : aguardando.length === 0 ? (
+            <p className="text-ink-soft text-[0.85rem] py-4 border-t border-b border-border">
+              Não constam solicitações pendentes em fila de espera para o CPF informado.
+            </p>
+          ) : (
+            <div className="bg-surface border border-border rounded-md overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[0.85rem]">
+                <thead>
+                  <tr className="border-b border-border bg-surface-sunken/50 text-ink-soft text-[0.76rem] uppercase">
+                    <th className="py-2.5 px-3.5 font-semibold">Especialidade</th>
+                    <th className="py-2.5 px-3.5 font-semibold">Posição Regional</th>
+                    <th className="py-2.5 px-3.5 font-semibold">Previsão Estimada</th>
+                    <th className="py-2.5 px-3.5 font-semibold">Prioridade</th>
+                    <th className="py-2.5 px-3.5 font-semibold">Regional</th>
+                    <th className="py-2.5 px-3.5 font-semibold text-right">Ação</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {aguardando.map((fila) => (
+                    <tr key={fila.id} className="hover:bg-bg/60">
+                      <td className="py-3 px-3.5 font-semibold text-ink">
+                        {fila.especialidade.nome} ({fila.especialidade.sigla})
+                      </td>
+                      <td className="py-3 px-3.5 text-ink">
+                        <strong>{fila.posicaoCalculada}ª</strong> de {fila.total}
+                      </td>
+                      <td className="py-3 px-3.5 text-ink-soft">
+                        {fila.textoPrevisao}
+                      </td>
+                      <td className="py-3 px-3.5 text-ink-soft">
+                        {fila.prioridade === 'IDOSO'
+                          ? 'Idoso (60+)'
+                          : fila.prioridade === 'URGENTE'
+                          ? 'Urgência clínica'
+                          : 'Regular'}
+                      </td>
+                      <td className="py-3 px-3.5 text-ink-soft">
+                        {fila.geres || '-'}
+                      </td>
+                      <td className="py-3 px-3.5 text-right">
+                        <button
+                          onClick={() => navigate(`/fila/${fila.especialidade.sigla}`)}
+                          className="text-primary hover:underline font-semibold text-[0.82rem] cursor-pointer"
+                        >
+                          Detalhar
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </main>
+
+      {/* Janela Central de Justificativa de Cancelamento Pós-Confirmação */}
+      {itemParaCancelar && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            if (!cancelando) setItemParaCancelar(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative bg-surface border border-border border-l-4 border-l-warning rounded-md max-w-[440px] w-full p-5 shadow-md"
+          >
+            <div className="flex items-start justify-between gap-4 mb-2">
+              <h3 className="text-[1rem] font-semibold text-ink">
+                Cancelar Agendamento — {itemParaCancelar.especialidade?.nome}
+              </h3>
+              <button
+                type="button"
+                disabled={cancelando}
+                onClick={() => setItemParaCancelar(null)}
+                aria-label="Fechar janela"
+                className="text-ink-soft hover:text-ink text-[0.85rem] font-semibold px-2 py-0.5 rounded hover:bg-surface-sunken transition-colors cursor-pointer"
+              >
+                X
+              </button>
+            </div>
+
+            <p className="text-ink-soft text-[0.84rem] mb-3">
+              Cancelamento de atendimento com presença já confirmada para{' '}
+              <strong>{itemParaCancelar.atendimento?.dataAgendada}</strong> às{' '}
+              <strong>{itemParaCancelar.atendimento?.horaAgendada}</strong>. Informe a justificativa para registro na auditoria da {itemParaCancelar.geres}.
+            </p>
+
+            {erroMotivo && (
+              <div className="bg-urgent-soft border-l-4 border-l-urgent text-urgent text-[0.8rem] px-3 py-2 mb-3">
+                {erroMotivo}
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmarCancelamentoAgendado}>
+              <label className="block text-[0.8rem] font-semibold text-ink mb-1">
+                Justificativa do cancelamento
+              </label>
+              <textarea
+                rows={3}
+                value={motivoCancelamento}
+                onChange={(e) => setMotivoCancelamento(e.target.value)}
+                placeholder="Descreva o motivo do cancelamento..."
+                className="w-full px-3 py-2 rounded border border-border bg-white text-ink text-[0.85rem] focus:outline-none focus:border-primary mb-3"
+                required
+              />
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setItemParaCancelar(null)}
+                  disabled={cancelando}
+                  className="px-3.5 py-1.5 rounded font-medium text-[0.82rem] text-ink-soft hover:bg-surface-sunken transition-colors cursor-pointer"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="submit"
+                  disabled={cancelando}
+                  className="bg-urgent hover:opacity-90 disabled:opacity-50 text-white font-semibold text-[0.82rem] px-4 py-1.5 rounded transition-opacity cursor-pointer"
+                >
+                  {cancelando ? 'Processando...' : 'Confirmar cancelamento'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <ModalAviso
+        aberto={avisoModal.aberto}
+        titulo={avisoModal.titulo}
+        mensagem={avisoModal.mensagem}
+        tipo={avisoModal.tipo}
+        onFechar={() => setAvisoModal((prev) => ({ ...prev, aberto: false }))}
+      />
     </div>
   );
 }
