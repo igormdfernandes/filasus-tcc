@@ -1,106 +1,62 @@
-\# CONTEXTO DO PROJETO: FilaSUS (TCC Sistemas de Informação)
+# CONTEXTO DO PROJETO: FilaSUS PE (TCC — Bacharelado em Sistemas de Informação / UFRPE)
 
+## 1. Visão Geral do Sistema
+O **FilaSUS PE** é um protótipo de sistema web para gestão regionalizada, transparência e previsibilidade de filas de encaminhamento no Sistema Único de Saúde (SUS) em Pernambuco.
 
+A plataforma permite que o cidadão acompanhe pelo navegador sua posição individual na fila regional, visualize estimativas qualitativas de espera por lote mensal, confirme presença em consultas liberadas pela regulação e solicite cancelamento mediante justificativa. Do lado da gestão pública, o sistema oferece painéis segregados por perfil para **Unidades Municipais** e **Centrais Regionais (GERES)**, abrangendo os 185 municípios e as 12 Gerências Regionais de Saúde (GERES) de Pernambuco.
 
-\## 1. Visão Geral do Sistema
+---
 
-O \*\*FilaSUS\*\* é um sistema de gestão e previsibilidade de filas para o Sistema Único de Saúde (SUS). O objetivo é trazer transparência para a regulação de saúde pública. 
+## 2. Stack Tecnológica Implementada
+- **Backend:** Node.js, TypeScript, Express (v5), Prisma ORM (v6), JSON Web Token (JWT) e CORS.
+- **Banco de Dados:** PostgreSQL hospedado em nuvem (Neon), com chaves primárias em UUID e filtragem regional diretamente em SQL.
+- **Frontend:** React (v19), TypeScript, Vite (v8), React Router (v7), Axios e Tailwind CSS (v3).
+- **Base Sintética:** Faker.js (`pt-BR`) integrado ao script de seed em lotes transacionais (*chunks* de 4.000 usuários e 5.000 solicitações).
 
-O sistema permite que pacientes acompanhem de casa (via site e WhatsApp) sua posição exata na fila de espera para encaminhamentos de especialidades médicas (ex: Pediatria, Dermatologia, Cardiologia, etc.), recebendo previsões de atendimento em dias e alertas quando o agendamento for confirmado.
+*(Nota: A integração transacional com APIs de WhatsApp prevista inicialmente foi substituída pela confirmação direta no portal web, mantendo o WhatsApp apenas como canal estático de orientação na página de Canais de Atendimento.)*
 
+---
 
+## 3. Arquitetura de Pastas
+- `/backend`: API REST, controllers, rotas, motor de regulação demográfica estadual (`regulacaoPE.ts`), schema Prisma e script de povoamento sintético (`seed.ts`).
+- `/frontend`: Aplicação SPA em React com páginas institucionais para Cidadão (`Login`, `Dashboard`, `Fila`, `Perfil`, `Faq`, `Contato`), painel operacional municipal/regional (`PainelAtendente`) e componente modal acessível (`ModalAviso`).
 
-\## 2. Stack Tecnológica Obrigatória
+---
 
-Todas as implementações devem seguir estritamente as tecnologias abaixo. Não utilize alternativas sem perguntar primeiro.
+## 4. Regras de Negócio e Funcionalidades Implementadas
 
+1. **Especialidades e Cotas-Base (9 Especialidades):**
+   Calibradas a partir de levantamento junto à regulação municipal de **Lagoa do Itaenga — PE** (população de referência: 20.000 habitantes, II GERES):
+   - Ortopedia (`ORT`: 80), Oftalmologia (`OFT`: 30), Dermatologia (`DER`: 10), Ginecologia (`GIN`: 10), Pediatria (`PED`: 10), Psiquiatria (`PSI`: 10), Cardiologia (`CAR`: 8), Neurologia (`NEU`: 5) e Urologia (`URO`: 5).
+2. **Alocação Demográfica Proporcional (12 GERES / 185 Municípios):**
+   - Cota municipal: `V_m = max(1, round((populacao / 20000) * vagasBase))`.
+   - Distribuição municipal por ciclo mensal (lote): **34% Urgência Clínica**, **33% Prioridade Legal (Idoso 60+)** e **33% Fila Regular**, com repasse automático de vagas ociosas primeiro dentro do próprio município e, persistindo sobra, entre municípios da mesma GERES.
+3. **Estimativa Qualitativa por Lote:**
+   - **Lote 1 (Urgência):** `"1 semana (Encaixe imediato)"`.
+   - **Lote 1 (Idoso/Regular):** `"Aguardando próxima regulação"` (posição segura) ou `"Possível entrada na próxima regulação"` (última vaga da faixa).
+   - **Lote 2+:** `"~N semanas"` (urgências) ou `"~N meses"` (idosos/regulares).
+4. **Segregação Funcional de Perfis (Modelo Conceitual RBAC):**
+   - **Cidadão (CPF):** Acompanha suas solicitações, confirma comparecimento (transicionando o aviso para *Aguardando data do atendimento*) e pode cancelar protocolos mediante justificativa.
+   - **Atendente Municipal (códigos 1001–1191):** Único perfil habilitado a incluir novas solicitações (travadas ao próprio município), acompanha a fila da GERES e audita cancelamentos municipais.
+   - **Administrador Regional / GERES (códigos 9001–9012):** Visão regional consolidada, permissão exclusiva para executar a regulação mensal em lote (promovendo o Lote 1 para `VEZ` e criando o registro em `Atendimento`) e auditoria completa de cancelamentos da GERES.
+   - Ambos os perfis institucionais dispõem da aba **Dados do Perfil** com visualização dos dados da unidade e interface demonstrativa de alteração de senha.
+   - *(Por tratar-se de protótipo acadêmico, a autenticação institucional opera em modo simulado, aceitando qualquer senha para os códigos válidos, sem middleware criptográfico por rota nem integração Gov.br.)*
+5. **Privacidade (Minimização de Dados — LGPD) e Auditoria de Cancelamentos:**
+   - Na visão do cidadão, tanto a tela quanto a resposta JSON da API retornam apenas os registros do próprio usuário (sem expor nomes, CPFs ou prioridades de terceiros, nem o quantitativo bruto de vagas mensais).
+   - O histórico de cancelamentos diferencia explicitamente desistências ocorridas na **fila de espera** daquelas efetuadas **após confirmação de presença**.
 
+---
 
-\* \*\*Backend:\*\* Node.js com TypeScript e Express.js.
+## 5. Identidade Visual e Acessibilidade
+- **Padrão Institucional Formal:** Tipografia única sem serifa (`Inter`), layout *widescreen* sem áreas ociosas laterais, tabelas enxutas, ausência total de ícones ou emojis decorativos e linguagem administrativa formal.
+- **Acessibilidade (ARIA):** Todos os diálogos bloqueantes nativos do navegador (`window.alert`) foram removidos e substituídos por janelas modais centralizadas (`role="dialog"`, `aria-modal="true"`), com botão `X` superior direito, fechamento por clique externo e exibição condicionada à conclusão total das requisições assíncronas.
 
-\* \*\*Banco de Dados:\*\* PostgreSQL.
+---
 
-\* \*\*ORM:\*\* Prisma (para modelagem e acesso ao banco de dados).
-
-\* \*\*Frontend:\*\* React.js (inicializado via Vite) em Single Page Application.
-
-\* \*\*Estilização:\*\* Tailwind CSS e Lucide React (para ícones).
-
-\* \*\*Integrações Simuladas:\*\* 
-
-&#x20; \* Mock de API Governamental (para inserção de novos encaminhamentos).
-
-&#x20; \* API de WhatsApp (Twilio Sandbox ou Evolution API) para notificações.
-
-
-
-\## 3. Arquitetura de Pastas
-
-O monorepo está dividido em dois blocos principais:
-
-\- `/backend`: Contém a API REST, regras de negócio, rotas e arquivos do Prisma.
-
-\- `/frontend`: Contém a aplicação React, componentes, telas e serviços de consumo da API.
-
-\- `/mock-gov-api`: (Opcional) Scripts para simular o recebimento de dados externos do SUS.
-
-
-
-\## 4. Regras de Negócio e Funcionalidades Core
-
-1\. \*\*Algoritmo de Prioridade da Fila:\*\* A posição não é apenas cronológica. Deve calcular:
-
-&#x20;  - Fila regular.
-
-&#x20;  - Prioridade de Idoso (60+).
-
-&#x20;  - Prioridade de Urgência Clínica (definida no encaminhamento).
-
-2\. \*\*Estimativa de Tempo:\*\* O sistema calcula a previsão em dias com base na posição do usuário e no ritmo médio de atendimento da especialidade na região.
-
-3\. \*\*Mudança de Status (Agendado):\*\* Quando a vez chega, o status muda de "Aguardando" para "Vez", exibindo Data, Horário e Local de atendimento.
-
-4\. \*\*Ciclo de Vida (Feedback):\*\* Após a data marcada, o sistema exige uma confirmação e um feedback de avaliação (estrelas/texto). Ao enviar, o usuário é retirado da fila e o registro é arquivado.
-
-
-
-\## 5. UI/UX e Identidade Visual (LEITURA OBRIGATÓRIA)
-
-Na raiz do projeto existe um arquivo chamado \*\*`filasus-prototipo.html`\*\*. 
-
-\*\*Regra para a IA:\*\* Sempre que for criar um componente React ou tela no Frontend, você DEVE ler este arquivo HTML para extrair:
-
-\- A paleta de cores (variáveis CSS como `--primary: #0F5C58`, `--surface`, etc.).
-
-\- A tipografia (Atkinson Hyperlegible e Fraunces).
-
-\- O design system dos cartões (cards), botões (`.btn`, `.btn-primary`) e chips de status (urgência, idoso).
-
-\- A estrutura de Layout responsivo (Sidebar e Content).
-
-
-
-\## 6. Roadmap de Desenvolvimento (Fases)
-
-\- \*\*Fase 1:\*\* Fundação (Setup Node, React, Prisma e Postgres).
-
-\- \*\*Fase 2:\*\* Banco de Dados (DER, tabelas e Seeds com 10 especialidades).
-
-\- \*\*Fase 3:\*\* Backend e Core (Autenticação JWT, lógica de fila, endpoints CRUD).
-
-\- \*\*Fase 4:\*\* Frontend (Transformar o protótipo HTML em componentes React dinâmicos conectados à API).
-
-\- \*\*Fase 5:\*\* Integrações (WhatsApp) e Polimento (Tratamento de erros).
-
-
-
-\## 7. Instruções Comportamentais para o Agente IA (Gemini CLI)
-
-\- \*\*Seja direto e prático:\*\* Mostre o código, crie os arquivos e evite explicações longas de como o código funciona, a menos que solicitado.
-
-\- \*\*Segurança de Código:\*\* Use variáveis de ambiente (`.env`) para todas as credenciais de banco de dados e APIs. Nunca hardcode senhas.
-
-\- \*\*Tipagem Estrita:\*\* No TypeScript, crie interfaces/types para todas as respostas de API e modelos de banco.
-
-\- \*\*Contexto Prévio:\*\* Antes de executar uma refatoração ou criação de um novo módulo, leia os arquivos relacionados para garantir a consistência com a arquitetura existente.
-
+## 6. Base Sintética de Validação (Seed Atual)
+- **40.003 pacientes** e **100.009 solicitações** distribuídas nas 12 GERES e 9 especialidades (2 a 3 especialidades por paciente dinâmico).
+- **Credenciais de Demonstração (II GERES — Limoeiro / Lagoa do Itaenga / Carpina):**
+  - **Paciente Demo (4 estágios reais simultâneos):** CPF `11111111111` (João Mendes da Silva — Limoeiro: `ORT` agendada, `OFT` Lote 1, `DER` Lote 2 / `~2 meses`, `NEU` Lote 6 / `~6 meses`).
+  - **Outros Pacientes (II GERES):** CPF `22222222222` (Maria — Idosa, Lagoa do Itaenga, com cancelamento pós-confirmação em `GIN`) e CPF `33333333333` (Carlos — Carpina).
+  - **Atendente Municipal:** `1045` (Lagoa do Itaenga), `1023` (Carpina), `1001` (Recife) + qualquer senha.
+  - **Administrador Regional (GERES):** `9002` (II GERES — Limoeiro), `9001` (I GERES — Recife) + qualquer senha.
