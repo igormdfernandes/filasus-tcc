@@ -161,7 +161,7 @@ export function Login() {
                 maxLength={4}
                 value={codigo}
                 onChange={(e) => setCodigo(e.target.value)}
-                placeholder="Ex.: 1045 ou 9002"
+                placeholder="Ex.: 1039 ou 9002"
                 className="w-full border border-border rounded px-3 py-2 bg-white text-ink text-[0.875rem] focus:outline-none focus:border-primary"
               />
             </div>
@@ -184,7 +184,7 @@ export function Login() {
             </div>
 
             <p className="text-[0.76rem] text-ink-soft mb-4 leading-relaxed">
-              Códigos de homologação: 1045 (UBS Lagoa do Itaenga), 1023 (UBS Carpina), 1001 (UBS Recife), 9002 (Central II GERES) e 9001 (Central I GERES).
+              Códigos de homologação: 1039 (UBS Lagoa do Itaenga), 1023 (UBS Carpina), 1001 (UBS Recife), 9002 (Central II GERES) e 9001 (Central I GERES).
             </p>
 
             <button

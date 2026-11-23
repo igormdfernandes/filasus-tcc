@@ -37,7 +37,7 @@ A plataforma permite que o cidadão acompanhe pelo navegador sua posição indiv
    - **Lote 2+:** `"~N semanas"` (urgências) ou `"~N meses"` (idosos/regulares).
 4. **Segregação Funcional de Perfis (Modelo Conceitual RBAC):**
    - **Cidadão (CPF):** Acompanha suas solicitações, confirma comparecimento (transicionando o aviso para *Aguardando data do atendimento*) e pode cancelar protocolos mediante justificativa.
-   - **Atendente Municipal (códigos 1001–1191):** Único perfil habilitado a incluir novas solicitações (travadas ao próprio município), acompanha a fila da GERES e audita cancelamentos municipais.
+   - **Atendente Municipal (códigos 1001–1185):** Único perfil habilitado a incluir novas solicitações (travadas ao próprio município), acompanha a fila da GERES e audita cancelamentos municipais.
    - **Administrador Regional / GERES (códigos 9001–9012):** Visão regional consolidada, permissão exclusiva para executar a regulação mensal em lote (promovendo o Lote 1 para `VEZ` e criando o registro em `Atendimento`) e auditoria completa de cancelamentos da GERES.
    - Ambos os perfis institucionais dispõem da aba **Dados do Perfil** com visualização dos dados da unidade e interface demonstrativa de alteração de senha.
    - *(Por tratar-se de protótipo acadêmico, a autenticação institucional opera em modo simulado, aceitando qualquer senha para os códigos válidos, sem middleware criptográfico por rota nem integração Gov.br.)*
@@ -58,5 +58,5 @@ A plataforma permite que o cidadão acompanhe pelo navegador sua posição indiv
 - **Credenciais de Demonstração (II GERES — Limoeiro / Lagoa do Itaenga / Carpina):**
   - **Paciente Demo (4 estágios reais simultâneos):** CPF `11111111111` (João Mendes da Silva — Limoeiro: `ORT` agendada, `OFT` Lote 1, `DER` Lote 2 / `~2 meses`, `NEU` Lote 6 / `~6 meses`).
   - **Outros Pacientes (II GERES):** CPF `22222222222` (Maria — Idosa, Lagoa do Itaenga, com cancelamento pós-confirmação em `GIN`) e CPF `33333333333` (Carlos — Carpina).
-  - **Atendente Municipal:** `1045` (Lagoa do Itaenga), `1023` (Carpina), `1001` (Recife) + qualquer senha.
+  - **Atendente Municipal:** `1039` (Lagoa do Itaenga), `1023` (Carpina), `1001` (Recife) + qualquer senha.
   - **Administrador Regional (GERES):** `9002` (II GERES — Limoeiro), `9001` (I GERES — Recife) + qualquer senha.
