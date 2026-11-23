@@ -146,69 +146,71 @@ export function Dashboard() {
   return (
     <div className="min-h-screen bg-bg flex flex-col md:flex-row">
       {/* Menu Lateral Formal */}
-      <aside className="w-full md:w-[220px] bg-primary-dark text-white flex flex-col p-5 md:h-screen md:sticky md:top-0 shrink-0">
-        <div className="border-b border-white/15 pb-3 mb-4">
-          <div className="font-bold text-[1.1rem] tracking-tight">FilaSUS PE</div>
-          <div className="text-[#B8D4D0] text-[0.75rem]">Portal do Cidadão</div>
+      <aside className="w-full md:w-[256px] bg-primary-dark text-white flex flex-col p-6 md:h-screen md:sticky md:top-0 shrink-0">
+        <div className="border-b border-white/15 pb-4 mb-5">
+          <div className="font-bold text-[1.3rem] tracking-tight">FilaSUS PE</div>
+          <div className="text-[#B8D4D0] text-[0.85rem] mt-0.5">Portal do Cidadão</div>
         </div>
 
-        <nav className="flex md:flex-col gap-1 text-[0.85rem]">
+        <nav className="flex md:flex-col gap-1.5 text-[0.95rem]">
           <button
             onClick={() => navigate('/dashboard')}
-            className="px-3 py-2 rounded bg-white/15 text-white font-semibold text-left cursor-pointer"
+            className="px-3.5 py-2.5 rounded bg-white/15 text-white font-semibold text-left cursor-pointer"
           >
             Minhas Solicitações
           </button>
           <button
             onClick={() => navigate('/perfil')}
-            className="px-3 py-2 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
+            className="px-3.5 py-2.5 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
           >
             Dados Cadastrais
           </button>
           <button
             onClick={() => navigate('/faq')}
-            className="px-3 py-2 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
+            className="px-3.5 py-2.5 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
           >
             Perguntas Frequentes
           </button>
           <button
             onClick={() => navigate('/contato')}
-            className="px-3 py-2 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
+            className="px-3.5 py-2.5 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
           >
             Canais de Atendimento
           </button>
         </nav>
 
-        <div className="mt-4 md:mt-auto pt-3 border-t border-white/15">
+        <div className="mt-5 md:mt-auto pt-4 border-t border-white/15">
           <button
             onClick={handleLogout}
-            className="px-3 py-1.5 text-[0.82rem] text-[#D0E4E1] hover:text-white hover:bg-white/10 rounded w-full text-left transition-colors cursor-pointer"
+            className="px-3.5 py-2 text-[0.92rem] text-[#D0E4E1] hover:text-white hover:bg-white/10 rounded w-full text-left transition-colors cursor-pointer"
           >
             Encerrar sessão
           </button>
         </div>
       </aside>
 
-      {/* Conteúdo Principal */}
-      <main className="flex-1 p-6 md:px-10 md:py-8 max-w-[920px]">
-        <header className="border-b border-border pb-4 mb-6 flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+      {/* Conteúdo Principal em largura total */}
+      <main className="flex-1 w-full p-6 md:px-10 md:py-9">
+        <header className="border-b border-border pb-4 mb-7 flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
           <div>
-            <h1 className="text-[1.25rem] font-bold text-ink">
+            <h1 className="text-[1.6rem] font-bold text-ink">
               Acompanhamento de Solicitações
             </h1>
-            <p className="text-ink-soft text-[0.84rem] mt-0.5">
-              Paciente: <strong className="text-ink">{usuario?.nome}</strong> | Município: <strong className="text-ink">{usuario?.municipio || 'Lagoa do Itaenga'}</strong>
+            <p className="text-ink-soft text-[0.98rem] mt-1">
+              Paciente: <strong className="text-ink">{usuario?.nome}</strong> | Município:{' '}
+              <strong className="text-ink">{usuario?.municipio || 'Lagoa do Itaenga'}</strong>
             </p>
           </div>
-          <div className="text-[0.8rem] text-ink-soft">
-            Em espera: <strong>{loading ? '-' : aguardando.length}</strong> | Agendadas: <strong>{loading ? '-' : agendadas.length}</strong>
+          <div className="text-[0.95rem] text-ink-soft">
+            Em espera: <strong className="text-ink">{loading ? '-' : aguardando.length}</strong> | Agendadas:{' '}
+            <strong className="text-ink">{loading ? '-' : agendadas.length}</strong>
           </div>
         </header>
 
-        {/* Seção Compacta de Consultas Agendadas (Status === 'VEZ') */}
+        {/* Seção de Consultas Agendadas (Status === 'VEZ') */}
         {!loading && agendadas.length > 0 && (
-          <section className="mb-7">
-            <h2 className="text-[0.95rem] font-bold text-ink uppercase tracking-wider mb-2.5">
+          <section className="mb-8">
+            <h2 className="text-[1.05rem] font-bold text-ink uppercase tracking-wider mb-3">
               Atendimentos Agendados pela Regulação
             </h2>
 
@@ -219,18 +221,18 @@ export function Dashboard() {
                 return (
                   <div
                     key={item.id}
-                    className={`p-4 border-l-4 ${
+                    className={`p-5 border-l-4 ${
                       confirmada ? 'border-l-primary' : 'border-l-success'
                     }`}
                   >
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2.5 flex-wrap">
-                          <span className="font-bold text-[0.95rem] text-ink">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <span className="font-bold text-[1.1rem] text-ink">
                             {item.especialidade.nome} ({item.especialidade.sigla})
                           </span>
                           <span
-                            className={`text-[0.74rem] font-semibold px-2 py-0.5 rounded ${
+                            className={`text-[0.82rem] font-semibold px-2.5 py-0.5 rounded ${
                               confirmada
                                 ? 'bg-primary-soft text-primary-dark'
                                 : 'bg-success-soft text-success'
@@ -242,7 +244,7 @@ export function Dashboard() {
                           </span>
                         </div>
 
-                        <p className="text-[0.83rem] text-ink-soft">
+                        <p className="text-[0.95rem] text-ink-soft">
                           Data: <strong className="text-ink">{item.atendimento?.dataAgendada || 'A definir'}</strong> às{' '}
                           <strong className="text-ink">{item.atendimento?.horaAgendada || 'A definir'}</strong> | Profissional:{' '}
                           <strong className="text-ink">{item.atendimento?.medico || 'Equipe Médica'}</strong> | Local:{' '}
@@ -251,19 +253,19 @@ export function Dashboard() {
                           </strong>
                         </p>
 
-                        <p className="text-[0.78rem] text-ink-faint">
+                        <p className="text-[0.88rem] text-ink-faint">
                           {confirmada
                             ? 'Compareça com 30 minutos de antecedência portando documento com foto, Cartão SUS e guia de encaminhamento.'
                             : `Regulação ${item.geres} (Sede ${item.sedeGeres}). Confirme sua presença para validar o agendamento.`}
                         </p>
                       </div>
 
-                      <div className="shrink-0 self-start md:self-center">
+                      <div className="shrink-0 self-start lg:self-center">
                         {!confirmada ? (
                           <button
                             onClick={() => handleConfirmarPresenca(item)}
                             disabled={confirmandoId === item.id}
-                            className="bg-success hover:opacity-90 disabled:opacity-50 text-white font-semibold text-[0.82rem] px-3.5 py-1.5 rounded transition-opacity cursor-pointer"
+                            className="bg-success hover:opacity-90 disabled:opacity-50 text-white font-semibold text-[0.92rem] px-5 py-2.5 rounded transition-opacity cursor-pointer"
                           >
                             {confirmandoId === item.id
                               ? 'Confirmando...'
@@ -276,7 +278,7 @@ export function Dashboard() {
                               setErroMotivo('');
                               setItemParaCancelar(item);
                             }}
-                            className="border border-urgent text-urgent hover:bg-urgent-soft font-semibold text-[0.8rem] px-3 py-1.5 rounded transition-colors cursor-pointer"
+                            className="border border-urgent text-urgent hover:bg-urgent-soft font-semibold text-[0.9rem] px-4 py-2 rounded transition-colors cursor-pointer"
                           >
                             Cancelar comparecimento
                           </button>
@@ -292,57 +294,57 @@ export function Dashboard() {
 
         {/* Tabela Formal de Solicitações em Fila de Espera */}
         <section>
-          <h2 className="text-[0.95rem] font-bold text-ink uppercase tracking-wider mb-2.5">
+          <h2 className="text-[1.05rem] font-bold text-ink uppercase tracking-wider mb-3">
             Solicitações em Fila de Espera
           </h2>
 
           {loading ? (
-            <p className="text-ink-soft text-[0.85rem] py-4">
+            <p className="text-ink-soft text-[0.98rem] py-5">
               Consultando registros na base estadual...
             </p>
           ) : aguardando.length === 0 ? (
-            <p className="text-ink-soft text-[0.85rem] py-4 border-t border-b border-border">
+            <p className="text-ink-soft text-[0.98rem] py-5 border-t border-b border-border">
               Não constam solicitações pendentes em fila de espera para o CPF informado.
             </p>
           ) : (
             <div className="bg-surface border border-border rounded-md overflow-x-auto">
-              <table className="w-full text-left border-collapse text-[0.85rem]">
+              <table className="w-full text-left border-collapse text-[0.96rem]">
                 <thead>
-                  <tr className="border-b border-border bg-surface-sunken/50 text-ink-soft text-[0.76rem] uppercase">
-                    <th className="py-2.5 px-3.5 font-semibold">Especialidade</th>
-                    <th className="py-2.5 px-3.5 font-semibold">Posição Regional</th>
-                    <th className="py-2.5 px-3.5 font-semibold">Previsão Estimada</th>
-                    <th className="py-2.5 px-3.5 font-semibold">Prioridade</th>
-                    <th className="py-2.5 px-3.5 font-semibold">Regional</th>
-                    <th className="py-2.5 px-3.5 font-semibold text-right">Ação</th>
+                  <tr className="border-b border-border bg-surface-sunken/50 text-ink-soft text-[0.82rem] uppercase">
+                    <th className="py-3.5 px-4 font-semibold">Especialidade</th>
+                    <th className="py-3.5 px-4 font-semibold">Posição Regional</th>
+                    <th className="py-3.5 px-4 font-semibold">Previsão Estimada</th>
+                    <th className="py-3.5 px-4 font-semibold">Prioridade</th>
+                    <th className="py-3.5 px-4 font-semibold">Regional</th>
+                    <th className="py-3.5 px-4 font-semibold text-right">Ação</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {aguardando.map((fila) => (
                     <tr key={fila.id} className="hover:bg-bg/60">
-                      <td className="py-3 px-3.5 font-semibold text-ink">
+                      <td className="py-4 px-4 font-semibold text-ink">
                         {fila.especialidade.nome} ({fila.especialidade.sigla})
                       </td>
-                      <td className="py-3 px-3.5 text-ink">
+                      <td className="py-4 px-4 text-ink">
                         <strong>{fila.posicaoCalculada}ª</strong> de {fila.total}
                       </td>
-                      <td className="py-3 px-3.5 text-ink-soft">
+                      <td className="py-4 px-4 text-ink-soft">
                         {fila.textoPrevisao}
                       </td>
-                      <td className="py-3 px-3.5 text-ink-soft">
+                      <td className="py-4 px-4 text-ink-soft">
                         {fila.prioridade === 'IDOSO'
                           ? 'Idoso (60+)'
                           : fila.prioridade === 'URGENTE'
                           ? 'Urgência clínica'
                           : 'Regular'}
                       </td>
-                      <td className="py-3 px-3.5 text-ink-soft">
+                      <td className="py-4 px-4 text-ink-soft">
                         {fila.geres || '-'}
                       </td>
-                      <td className="py-3 px-3.5 text-right">
+                      <td className="py-4 px-4 text-right">
                         <button
                           onClick={() => navigate(`/fila/${fila.especialidade.sigla}`)}
-                          className="text-primary hover:underline font-semibold text-[0.82rem] cursor-pointer"
+                          className="text-primary hover:underline font-semibold text-[0.94rem] cursor-pointer"
                         >
                           Detalhar
                         </button>
@@ -368,10 +370,10 @@ export function Dashboard() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative bg-surface border border-border border-l-4 border-l-warning rounded-md max-w-[440px] w-full p-5 shadow-md"
+            className="relative bg-surface border border-border border-l-4 border-l-warning rounded-md max-w-[460px] w-full p-6 shadow-md"
           >
             <div className="flex items-start justify-between gap-4 mb-2">
-              <h3 className="text-[1rem] font-semibold text-ink">
+              <h3 className="text-[1.08rem] font-semibold text-ink">
                 Cancelar Agendamento — {itemParaCancelar.especialidade?.nome}
               </h3>
               <button
@@ -379,26 +381,26 @@ export function Dashboard() {
                 disabled={cancelando}
                 onClick={() => setItemParaCancelar(null)}
                 aria-label="Fechar janela"
-                className="text-ink-soft hover:text-ink text-[0.85rem] font-semibold px-2 py-0.5 rounded hover:bg-surface-sunken transition-colors cursor-pointer"
+                className="text-ink-soft hover:text-ink text-[0.9rem] font-semibold px-2 py-0.5 rounded hover:bg-surface-sunken transition-colors cursor-pointer"
               >
                 X
               </button>
             </div>
 
-            <p className="text-ink-soft text-[0.84rem] mb-3">
+            <p className="text-ink-soft text-[0.92rem] mb-4">
               Cancelamento de atendimento com presença já confirmada para{' '}
               <strong>{itemParaCancelar.atendimento?.dataAgendada}</strong> às{' '}
               <strong>{itemParaCancelar.atendimento?.horaAgendada}</strong>. Informe a justificativa para registro na auditoria da {itemParaCancelar.geres}.
             </p>
 
             {erroMotivo && (
-              <div className="bg-urgent-soft border-l-4 border-l-urgent text-urgent text-[0.8rem] px-3 py-2 mb-3">
+              <div className="bg-urgent-soft border-l-4 border-l-urgent text-urgent text-[0.88rem] px-3 py-2 mb-3">
                 {erroMotivo}
               </div>
             )}
 
             <form onSubmit={handleConfirmarCancelamentoAgendado}>
-              <label className="block text-[0.8rem] font-semibold text-ink mb-1">
+              <label className="block text-[0.88rem] font-semibold text-ink mb-1.5">
                 Justificativa do cancelamento
               </label>
               <textarea
@@ -406,23 +408,23 @@ export function Dashboard() {
                 value={motivoCancelamento}
                 onChange={(e) => setMotivoCancelamento(e.target.value)}
                 placeholder="Descreva o motivo do cancelamento..."
-                className="w-full px-3 py-2 rounded border border-border bg-white text-ink text-[0.85rem] focus:outline-none focus:border-primary mb-3"
+                className="w-full px-3.5 py-2.5 rounded border border-border bg-white text-ink text-[0.92rem] focus:outline-none focus:border-primary mb-4"
                 required
               />
 
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setItemParaCancelar(null)}
                   disabled={cancelando}
-                  className="px-3.5 py-1.5 rounded font-medium text-[0.82rem] text-ink-soft hover:bg-surface-sunken transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded font-medium text-[0.9rem] text-ink-soft hover:bg-surface-sunken transition-colors cursor-pointer"
                 >
                   Voltar
                 </button>
                 <button
                   type="submit"
                   disabled={cancelando}
-                  className="bg-urgent hover:opacity-90 disabled:opacity-50 text-white font-semibold text-[0.82rem] px-4 py-1.5 rounded transition-opacity cursor-pointer"
+                  className="bg-urgent hover:opacity-90 disabled:opacity-50 text-white font-semibold text-[0.9rem] px-4 py-2 rounded transition-opacity cursor-pointer"
                 >
                   {cancelando ? 'Processando...' : 'Confirmar cancelamento'}
                 </button>

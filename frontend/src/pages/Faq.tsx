@@ -40,67 +40,67 @@ export function Faq() {
   return (
     <div className="min-h-screen bg-bg flex flex-col md:flex-row">
       {/* Menu Lateral Formal */}
-      <aside className="w-full md:w-[220px] bg-primary-dark text-white flex flex-col p-5 md:h-screen md:sticky md:top-0 shrink-0">
-        <div className="border-b border-white/15 pb-3 mb-4">
-          <div className="font-bold text-[1.1rem] tracking-tight">FilaSUS PE</div>
-          <div className="text-[#B8D4D0] text-[0.75rem]">Portal do Cidadão</div>
+      <aside className="w-full md:w-[256px] bg-primary-dark text-white flex flex-col p-6 md:h-screen md:sticky md:top-0 shrink-0">
+        <div className="border-b border-white/15 pb-4 mb-5">
+          <div className="font-bold text-[1.3rem] tracking-tight">FilaSUS PE</div>
+          <div className="text-[#B8D4D0] text-[0.85rem] mt-0.5">Portal do Cidadão</div>
         </div>
 
-        <nav className="flex md:flex-col gap-1 text-[0.85rem]">
+        <nav className="flex md:flex-col gap-1.5 text-[0.95rem]">
           <button
             onClick={() => navigate('/dashboard')}
-            className="px-3 py-2 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
+            className="px-3.5 py-2.5 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
           >
             Minhas Solicitações
           </button>
           <button
             onClick={() => navigate('/perfil')}
-            className="px-3 py-2 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
+            className="px-3.5 py-2.5 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
           >
             Dados Cadastrais
           </button>
           <button
             onClick={() => navigate('/faq')}
-            className="px-3 py-2 rounded bg-white/15 text-white font-semibold text-left cursor-pointer"
+            className="px-3.5 py-2.5 rounded bg-white/15 text-white font-semibold text-left cursor-pointer"
           >
             Perguntas Frequentes
           </button>
           <button
             onClick={() => navigate('/contato')}
-            className="px-3 py-2 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
+            className="px-3.5 py-2.5 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
           >
             Canais de Atendimento
           </button>
         </nav>
 
-        <div className="mt-4 md:mt-auto pt-3 border-t border-white/15">
+        <div className="mt-5 md:mt-auto pt-4 border-t border-white/15">
           <button
             onClick={handleLogout}
-            className="px-3 py-1.5 text-[0.82rem] text-[#D0E4E1] hover:text-white hover:bg-white/10 rounded w-full text-left transition-colors cursor-pointer"
+            className="px-3.5 py-2 text-[0.92rem] text-[#D0E4E1] hover:text-white hover:bg-white/10 rounded w-full text-left transition-colors cursor-pointer"
           >
             Encerrar sessão
           </button>
         </div>
       </aside>
 
-      {/* Conteúdo Principal em texto corrido padronizado */}
-      <main className="flex-1 p-6 md:px-10 md:py-8 max-w-[820px]">
-        <header className="border-b border-border pb-3 mb-5">
-          <h1 className="text-[1.25rem] font-bold text-ink">
+      {/* Conteúdo Principal em largura total */}
+      <main className="flex-1 w-full p-6 md:px-10 md:py-9">
+        <header className="border-b border-border pb-4 mb-6">
+          <h1 className="text-[1.6rem] font-bold text-ink">
             Perguntas Frequentes (FAQ)
           </h1>
-          <p className="text-ink-soft text-[0.84rem] mt-0.5">
+          <p className="text-ink-soft text-[0.98rem] mt-1">
             Orientações normativas sobre o funcionamento da regulação ambulatorial do SUS em Pernambuco.
           </p>
         </header>
 
         <div className="divide-y divide-border">
           {PERGUNTAS_FAQ.map((item, idx) => (
-            <div key={idx} className="py-4 first:pt-0">
-              <h2 className="font-semibold text-[0.92rem] text-ink mb-1">
+            <div key={idx} className="py-5 first:pt-0">
+              <h2 className="font-semibold text-[1.08rem] text-ink mb-1.5">
                 {item.pergunta}
               </h2>
-              <p className="text-ink-soft text-[0.85rem] leading-relaxed">
+              <p className="text-ink-soft text-[0.96rem] leading-relaxed">
                 {item.resposta}
               </p>
             </div>

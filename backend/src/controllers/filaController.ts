@@ -4,6 +4,7 @@ import { fakerPT_BR as faker } from '@faker-js/faker';
 import {
   ordenarECalcularFila,
   obterGeresPorMunicipio,
+  obterMunicipiosDaGeres,
   GERES_PE,
 } from '../utils/regulacaoPE';
 
@@ -18,11 +19,17 @@ export const listarFila = async (req: Request, res: Response): Promise<any> => {
       geresQuery = obterGeresPorMunicipio(String(req.query.municipio)).geres;
     }
 
-    const filaCompleta = await prisma.filaDeEspera.findMany({
+    const geresAlvo = geresQuery || 'II GERES';
+    const nomesMunicipiosGeres = obterMunicipiosDaGeres(geresAlvo).map((m) => m.nome);
+
+    const filaGeres = await prisma.filaDeEspera.findMany({
       where: {
         status: 'AGUARDANDO',
         especialidade: {
           sigla: sigla.toUpperCase(),
+        },
+        usuario: {
+          municipio: { in: nomesMunicipiosGeres },
         },
       },
       include: {
@@ -39,21 +46,11 @@ export const listarFila = async (req: Request, res: Response): Promise<any> => {
       },
     });
 
-    if (!filaCompleta || filaCompleta.length === 0) {
+    if (!filaGeres || filaGeres.length === 0) {
       return res.status(200).json([]);
     }
 
-    const vagasBase = filaCompleta[0].especialidade.vagasMensais;
-    const geresAlvo = geresQuery || 'II GERES';
-
-    const filaGeres = filaCompleta.filter(
-      (p) => obterGeresPorMunicipio(p.usuario.municipio).geres === geresAlvo
-    );
-
-    if (filaGeres.length === 0) {
-      return res.status(200).json([]);
-    }
-
+    const vagasBase = filaGeres[0].especialidade.vagasMensais;
     const filaCalculada = ordenarECalcularFila(filaGeres, vagasBase);
 
     return res.status(200).json(filaCalculada);
@@ -72,11 +69,16 @@ export const aprovarLoteMes = async (req: Request, res: Response): Promise<any> 
       ? String(req.body.geres)
       : 'II GERES';
 
-    const filaCompleta = await prisma.filaDeEspera.findMany({
+    const nomesMunicipiosGeres = obterMunicipiosDaGeres(geresAlvo).map((m) => m.nome);
+
+    const filaGeres = await prisma.filaDeEspera.findMany({
       where: {
         status: 'AGUARDANDO',
         especialidade: {
           sigla: sigla.toUpperCase(),
+        },
+        usuario: {
+          municipio: { in: nomesMunicipiosGeres },
         },
       },
       include: {
@@ -85,22 +87,14 @@ export const aprovarLoteMes = async (req: Request, res: Response): Promise<any> 
       },
     });
 
-    if (!filaCompleta || filaCompleta.length === 0) {
-      return res.status(404).json({ error: 'Nenhum paciente aguardando nesta especialidade.' });
-    }
-
-    const especialidade = filaCompleta[0].especialidade;
-    const vagasBase = especialidade.vagasMensais;
-
-    const filaGeres = filaCompleta.filter(
-      (p) => obterGeresPorMunicipio(p.usuario.municipio).geres === geresAlvo
-    );
-
-    if (filaGeres.length === 0) {
+    if (!filaGeres || filaGeres.length === 0) {
       return res.status(404).json({
-        error: `Nenhum paciente aguardando em ${especialidade.nome} na ${geresAlvo}.`,
+        error: `Nenhum paciente aguardando nesta especialidade na ${geresAlvo}.`,
       });
     }
+
+    const especialidade = filaGeres[0].especialidade;
+    const vagasBase = especialidade.vagasMensais;
 
     const filaOrdenada = ordenarECalcularFila(filaGeres, vagasBase);
     const loteParaAprovar = filaOrdenada.filter((item) => item.loteAtendimento === 1);
@@ -167,7 +161,14 @@ export const aprovarLoteMes = async (req: Request, res: Response): Promise<any> 
 
 export const adicionarSolicitacao = async (req: Request, res: Response): Promise<any> => {
   try {
-    const { cpf, sigla, prioridade, geres, municipio } = req.body;
+    const { cpf, sigla, prioridade, geres, municipio, perfil } = req.body;
+
+    if (perfil === 'admin_geres') {
+      return res.status(403).json({
+        error:
+          'A inclusão de novas solicitações na fila é de responsabilidade exclusiva das unidades municipais.',
+      });
+    }
 
     if (!cpf || !sigla || !prioridade) {
       return res.status(400).json({
@@ -333,10 +334,17 @@ export const listarMinhasFilas = async (req: Request, res: Response): Promise<an
         continue;
       }
 
-      const filaCompleta = await prisma.filaDeEspera.findMany({
+      const nomesMunicipiosGeres = obterMunicipiosDaGeres(infoGeres.geres).map(
+        (m) => m.nome
+      );
+
+      const filaDaMesmaGeres = await prisma.filaDeEspera.findMany({
         where: {
           status: 'AGUARDANDO',
           especialidadeId: minhaFila.especialidadeId,
+          usuario: {
+            municipio: { in: nomesMunicipiosGeres },
+          },
         },
         include: {
           usuario: {
@@ -350,10 +358,6 @@ export const listarMinhasFilas = async (req: Request, res: Response): Promise<an
           },
         },
       });
-
-      const filaDaMesmaGeres = filaCompleta.filter(
-        (p) => obterGeresPorMunicipio(p.usuario.municipio).geres === infoGeres.geres
-      );
 
       const filaOrdenada = ordenarECalcularFila(filaDaMesmaGeres, vagasBase);
       const meuRegistroCalculado = filaOrdenada.find((item) => item.id === minhaFila.id);
