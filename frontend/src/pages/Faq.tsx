@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { CabecalhoPaciente } from '../components/CabecalhoPaciente';
 
 const PERGUNTAS_FAQ = [
   {
@@ -29,78 +29,27 @@ const PERGUNTAS_FAQ = [
 ];
 
 export function Faq() {
-  const navigate = useNavigate();
-
-  const handleLogout = () => {
-    localStorage.removeItem('@FilaSUS:token');
-    localStorage.removeItem('@FilaSUS:user');
-    navigate('/');
-  };
-
   return (
-    <div className="min-h-screen bg-bg flex flex-col md:flex-row">
-      {/* Menu Lateral Formal */}
-      <aside className="w-full md:w-[256px] bg-primary-dark text-white flex flex-col p-6 md:h-screen md:sticky md:top-0 shrink-0">
-        <div className="border-b border-white/15 pb-4 mb-5">
-          <div className="font-bold text-[1.3rem] tracking-tight">FilaSUS PE</div>
-          <div className="text-[#B8D4D0] text-[0.85rem] mt-0.5">Portal do Cidadão</div>
-        </div>
+    <div className="min-h-screen bg-[#EFF4FA] flex flex-col">
+      <CabecalhoPaciente ativo="faq" />
 
-        <nav className="flex md:flex-col gap-1.5 text-[0.95rem]">
-          <button
-            onClick={() => navigate('/dashboard')}
-            className="px-3.5 py-2.5 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
-          >
-            Minhas Solicitações
-          </button>
-          <button
-            onClick={() => navigate('/perfil')}
-            className="px-3.5 py-2.5 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
-          >
-            Dados Cadastrais
-          </button>
-          <button
-            onClick={() => navigate('/faq')}
-            className="px-3.5 py-2.5 rounded bg-white/15 text-white font-semibold text-left cursor-pointer"
-          >
-            Perguntas Frequentes
-          </button>
-          <button
-            onClick={() => navigate('/contato')}
-            className="px-3.5 py-2.5 rounded text-[#D0E4E1] hover:bg-white/10 hover:text-white font-medium text-left transition-colors cursor-pointer"
-          >
-            Canais de Atendimento
-          </button>
-        </nav>
-
-        <div className="mt-5 md:mt-auto pt-4 border-t border-white/15">
-          <button
-            onClick={handleLogout}
-            className="px-3.5 py-2 text-[0.92rem] text-[#D0E4E1] hover:text-white hover:bg-white/10 rounded w-full text-left transition-colors cursor-pointer"
-          >
-            Encerrar sessão
-          </button>
-        </div>
-      </aside>
-
-      {/* Conteúdo Principal em largura total */}
-      <main className="flex-1 w-full p-6 md:px-10 md:py-9">
-        <header className="border-b border-border pb-4 mb-6">
-          <h1 className="text-[1.6rem] font-bold text-ink">
+      <main className="flex-1 w-full px-6 md:px-10 py-8">
+        <div className="border-b border-[#CBD5E1] pb-4 mb-6">
+          <h1 className="text-[1.55rem] font-bold text-[#0B2D63]">
             Perguntas Frequentes (FAQ)
           </h1>
-          <p className="text-ink-soft text-[0.98rem] mt-1">
+          <p className="text-[#4B5563] text-[0.98rem] mt-1">
             Orientações normativas sobre o funcionamento da regulação ambulatorial do SUS em Pernambuco.
           </p>
-        </header>
+        </div>
 
-        <div className="divide-y divide-border">
+        <div className="bg-white border border-[#CBD5E1] rounded px-6 py-2 divide-y divide-[#E2E8F0]">
           {PERGUNTAS_FAQ.map((item, idx) => (
-            <div key={idx} className="py-5 first:pt-0">
-              <h2 className="font-semibold text-[1.08rem] text-ink mb-1.5">
+            <div key={idx} className="py-5">
+              <h2 className="font-bold text-[1.05rem] text-[#0B2D63] mb-1.5">
                 {item.pergunta}
               </h2>
-              <p className="text-ink-soft text-[0.96rem] leading-relaxed">
+              <p className="text-[#374151] text-[0.96rem] leading-relaxed">
                 {item.resposta}
               </p>
             </div>

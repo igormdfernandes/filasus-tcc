@@ -5,6 +5,7 @@ import {
   ordenarECalcularFila,
   obterGeresPorMunicipio,
   obterMunicipiosDaGeres,
+  calcularVagasMunicipio,
   GERES_PE,
 } from '../utils/regulacaoPE';
 
@@ -12,11 +13,13 @@ const prisma = new PrismaClient();
 
 export const listarFila = async (req: Request, res: Response): Promise<any> => {
   try {
-    const { sigla } = req.params;
+    const sigla = String(req.params.sigla || '');
+    const perfil = req.query.perfil ? String(req.query.perfil) : '';
+    const municipioFiltro = req.query.municipio ? String(req.query.municipio) : '';
     let geresQuery = req.query.geres ? String(req.query.geres) : null;
 
-    if (!geresQuery && req.query.municipio) {
-      geresQuery = obterGeresPorMunicipio(String(req.query.municipio)).geres;
+    if (!geresQuery && municipioFiltro) {
+      geresQuery = obterGeresPorMunicipio(municipioFiltro).geres;
     }
 
     const geresAlvo = geresQuery || 'II GERES';
@@ -52,8 +55,30 @@ export const listarFila = async (req: Request, res: Response): Promise<any> => {
 
     const vagasBase = filaGeres[0].especialidade.vagasMensais;
     const filaCalculada = ordenarECalcularFila(filaGeres, vagasBase);
+    const totalFilaRegional = filaCalculada.length;
 
-    return res.status(200).json(filaCalculada);
+    const filaComTotais = filaCalculada.map((item) => ({
+      ...item,
+      totalFilaRegional,
+    }));
+
+    // Isolamento de privacidade municipal (LGPD): contas de município recebem apenas os próprios
+    // munícipes, preservando a posição exata na fila regional sem expor dados de outras cidades.
+    if (perfil === 'atendente_cidade' && municipioFiltro) {
+      const normalizar = (txt: string) =>
+        txt
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim()
+          .toLowerCase();
+      const alvoNorm = normalizar(municipioFiltro);
+      const apenasMunicipio = filaComTotais.filter(
+        (item) => normalizar(item.usuario?.municipio || '') === alvoNorm
+      );
+      return res.status(200).json(apenasMunicipio);
+    }
+
+    return res.status(200).json(filaComTotais);
   } catch (error) {
     console.error('Erro no listarFila:', error);
     return res.status(500).json({ error: 'Erro interno ao listar a fila.' });
@@ -62,7 +87,19 @@ export const listarFila = async (req: Request, res: Response): Promise<any> => {
 
 export const aprovarLoteMes = async (req: Request, res: Response): Promise<any> => {
   try {
-    const { sigla } = req.params;
+    const perfil = req.body?.perfil
+      ? String(req.body.perfil)
+      : req.query.perfil
+      ? String(req.query.perfil)
+      : '';
+
+    if (perfil === 'atendente_cidade') {
+      return res.status(403).json({
+        error: 'A liberação do lote mensal é de responsabilidade exclusiva da Central GERES.',
+      });
+    }
+
+    const sigla = String(req.params.sigla || '');
     const geresAlvo = req.query.geres
       ? String(req.query.geres)
       : req.body?.geres
@@ -256,7 +293,7 @@ export const adicionarSolicitacao = async (req: Request, res: Response): Promise
 
 export const listarMinhasFilas = async (req: Request, res: Response): Promise<any> => {
   try {
-    const { cpf } = req.params;
+    const cpf = String(req.params.cpf || '');
 
     const minhasFilas = await prisma.filaDeEspera.findMany({
       where: {
@@ -395,7 +432,7 @@ export const listarMinhasFilas = async (req: Request, res: Response): Promise<an
 
 export const confirmarPresenca = async (req: Request, res: Response): Promise<any> => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id || '');
 
     const registro = await prisma.filaDeEspera.findUnique({
       where: { id },
@@ -425,7 +462,7 @@ export const confirmarPresenca = async (req: Request, res: Response): Promise<an
 
 export const cancelarSolicitacao = async (req: Request, res: Response): Promise<any> => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id || '');
     const { motivo, posConfirmacao } = req.body;
 
     if (!motivo || !String(motivo).trim()) {
@@ -562,6 +599,115 @@ export const listarCancelamentos = async (req: Request, res: Response): Promise<
   } catch (error) {
     console.error('Erro no listarCancelamentos:', error);
     return res.status(500).json({ error: 'Erro interno ao listar cancelamentos.' });
+  }
+};
+
+export const analisarCancelamentos = async (req: Request, res: Response): Promise<any> => {
+  try {
+    const geres = req.query.geres ? String(req.query.geres) : 'II GERES';
+    const siglaParam = req.query.sigla ? String(req.query.sigla).toUpperCase() : 'TODAS';
+
+    const municipiosGeres = obterMunicipiosDaGeres(geres);
+    const nomesMunicipios = municipiosGeres.map((m) => m.nome);
+
+    const especialidades = await prisma.especialidade.findMany({
+      where: siglaParam !== 'TODAS' ? { sigla: siglaParam } : undefined,
+    });
+
+    const cancelados = await prisma.filaDeEspera.findMany({
+      where: {
+        status: 'CANCELADO',
+        usuario: {
+          municipio: { in: nomesMunicipios },
+        },
+        ...(siglaParam !== 'TODAS'
+          ? { especialidade: { sigla: siglaParam } }
+          : {}),
+      },
+      include: {
+        usuario: { select: { municipio: true } },
+        atendimentos: true,
+      },
+    });
+
+    const contagemPorMunicipio: Record<
+      string,
+      { total: number; posConfirmacao: number }
+    > = {};
+
+    for (const mun of municipiosGeres) {
+      contagemPorMunicipio[mun.nome] = { total: 0, posConfirmacao: 0 };
+    }
+
+    const prefixo = '[★ PÓS-CONFIRMAÇÃO] ';
+    let totalCancelamentos = 0;
+    let totalPosConfirmacao = 0;
+
+    for (const item of cancelados) {
+      const munNome = item.usuario.municipio;
+      if (!contagemPorMunicipio[munNome]) {
+        contagemPorMunicipio[munNome] = { total: 0, posConfirmacao: 0 };
+      }
+
+      const temPrefixo = item.motivoCancelamento?.startsWith(prefixo) || false;
+      const temAtendimentoConfirmado =
+        item.atendimentos?.some(
+          (a) => a.comentario === 'PRESENCA_CONFIRMADA' || a.realizado
+        ) || false;
+      const isPos = temPrefixo || temAtendimentoConfirmado;
+
+      contagemPorMunicipio[munNome].total += 1;
+      totalCancelamentos += 1;
+
+      if (isPos) {
+        contagemPorMunicipio[munNome].posConfirmacao += 1;
+        totalPosConfirmacao += 1;
+      }
+    }
+
+    let totalVagasMensaisGeres = 0;
+
+    const rankingMunicipios = municipiosGeres.map((mun) => {
+      const vagasMensaisRecebidas = especialidades.reduce(
+        (acc, esp) => acc + calcularVagasMunicipio(mun.populacao, esp.vagasMensais),
+        0
+      );
+      totalVagasMensaisGeres += vagasMensaisRecebidas;
+
+      const stats = contagemPorMunicipio[mun.nome] || { total: 0, posConfirmacao: 0 };
+      const taxaProporcionalPct =
+        vagasMensaisRecebidas > 0
+          ? Number(((stats.total / vagasMensaisRecebidas) * 100).toFixed(2))
+          : 0;
+
+      return {
+        municipio: mun.nome,
+        populacao: mun.populacao,
+        vagasMensaisRecebidas,
+        totalCancelamentos: stats.total,
+        cancelamentosPosConfirmacao: stats.posConfirmacao,
+        cancelamentosEmFila: stats.total - stats.posConfirmacao,
+        taxaProporcionalPct,
+      };
+    });
+
+    const taxaMediaGeresPct =
+      totalVagasMensaisGeres > 0
+        ? Number(((totalCancelamentos / totalVagasMensaisGeres) * 100).toFixed(2))
+        : 0;
+
+    return res.status(200).json({
+      geres,
+      sigla: siglaParam,
+      totalCancelamentos,
+      totalPosConfirmacao,
+      totalVagasMensaisGeres,
+      taxaMediaGeresPct,
+      rankingMunicipios,
+    });
+  } catch (error) {
+    console.error('Erro no analisarCancelamentos:', error);
+    return res.status(500).json({ error: 'Erro interno ao analisar cancelamentos.' });
   }
 };
 

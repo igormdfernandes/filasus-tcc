@@ -7,12 +7,16 @@ import {
   confirmarPresenca,
   cancelarSolicitacao,
   listarCancelamentos,
+  analisarCancelamentos,
 } from '../controllers/filaController';
 
 const router = Router();
 
 // Rota POST /api/fila/adicionar (Entrada no Posto)
 router.post('/adicionar', adicionarSolicitacao);
+
+// Rota GET /api/fila/cancelamentos/analise (Análise regional proporcional - DEVE VIR ANTES DE /:sigla)
+router.get('/cancelamentos/analise', analisarCancelamentos);
 
 // Rota GET /api/fila/cancelamentos (Auditoria RBAC - DEVE VIR ANTES DE /:sigla)
 router.get('/cancelamentos', listarCancelamentos);
