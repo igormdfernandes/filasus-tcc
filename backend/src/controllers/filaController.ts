@@ -11,6 +11,34 @@ import {
 
 const prisma = new PrismaClient();
 
+function agendamentoJaPassou(dataAgendada?: string | null, horaAgendada?: string | null): boolean {
+  if (!dataAgendada) return false;
+  const partesData = dataAgendada.trim().split('/');
+  if (partesData.length !== 3) return false;
+
+  const dia = Number(partesData[0]);
+  const mes = Number(partesData[1]);
+  const ano = Number(partesData[2]);
+  if (!dia || !mes || !ano) return false;
+
+  let hora = 23;
+  let minuto = 59;
+  if (horaAgendada && horaAgendada.includes(':')) {
+    const [hStr, mStr] = horaAgendada.trim().split(':');
+    const hNum = Number(hStr);
+    const mNum = Number(mStr);
+    if (!Number.isNaN(hNum) && !Number.isNaN(mNum)) {
+      hora = hNum;
+      minuto = mNum;
+    }
+  }
+
+  const dataHoraAgendamento = new Date(ano, mes - 1, dia, hora, minuto, 0, 0);
+  if (Number.isNaN(dataHoraAgendamento.getTime())) return false;
+
+  return dataHoraAgendamento.getTime() < Date.now();
+}
+
 export const listarFila = async (req: Request, res: Response): Promise<any> => {
   try {
     const sigla = String(req.params.sigla || '');
@@ -236,11 +264,19 @@ export const adicionarSolicitacao = async (req: Request, res: Response): Promise
               : faker.date.birthdate({ min: 18, max: 58, mode: 'age' }),
         },
       });
-    } else if (municipio && usuario.municipio !== municipio) {
-      usuario = await prisma.usuario.update({
-        where: { id: usuario.id },
-        data: { municipio },
-      });
+    } else if (municipio) {
+      const normalizar = (txt: string) =>
+        txt
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim()
+          .toLowerCase();
+
+      if (normalizar(usuario.municipio) !== normalizar(municipio)) {
+        return res.status(403).json({
+          error: `Este CPF pertence a um paciente cadastrado em ${usuario.municipio}. A inclusão é permitida apenas para residentes de ${municipio}.`,
+        });
+      }
     }
 
     const especialidade = await prisma.especialidade.findFirst({
@@ -320,6 +356,27 @@ export const listarMinhasFilas = async (req: Request, res: Response): Promise<an
       if (minhaFila.status === 'VEZ') {
         const ultimoAtendimento =
           minhaFila.atendimentos[minhaFila.atendimentos.length - 1] || null;
+
+        if (
+          ultimoAtendimento &&
+          agendamentoJaPassou(ultimoAtendimento.dataAgendada, ultimoAtendimento.horaAgendada)
+        ) {
+          await prisma.filaDeEspera.update({
+            where: { id: minhaFila.id },
+            data: { status: 'CONCLUIDO' },
+          });
+
+          if (
+            ultimoAtendimento.comentario === 'PRESENCA_CONFIRMADA' &&
+            !ultimoAtendimento.realizado
+          ) {
+            await prisma.atendimento.update({
+              where: { id: ultimoAtendimento.id },
+              data: { realizado: true },
+            });
+          }
+          continue;
+        }
 
         let localLimpo = `${infoGeres.unidadeReferencia} - Sede ${infoGeres.sede}`;
         let medicoExtraido = 'Equipe Médica Especializada';
