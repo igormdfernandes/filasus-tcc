@@ -154,7 +154,7 @@ export function Login() {
                   type="text"
                   value={cpf}
                   onChange={(e) => setCpf(e.target.value)}
-                  placeholder="Somente números (11 dígitos)"
+                  placeholder="Somente números"
                   className="w-full border border-[#94A3B8] rounded px-3.5 py-2.5 bg-white text-[#1F2937] text-[0.95rem] focus:outline-none focus:border-[#1E6FD9]"
                 />
               </div>
@@ -174,7 +174,7 @@ export function Login() {
                   htmlFor="codigo"
                   className="block font-semibold text-[#1F2937] text-[0.9rem] mb-1.5"
                 >
-                  Código da Unidade ou Regional (4 dígitos)
+                  Código da Unidade ou Regional
                 </label>
                 <input
                   id="codigo"
@@ -182,12 +182,11 @@ export function Login() {
                   maxLength={4}
                   value={codigo}
                   onChange={(e) => setCodigo(e.target.value)}
-                  placeholder="Ex.: 1039 ou 9002"
                   className="w-full border border-[#94A3B8] rounded px-3.5 py-2.5 bg-white text-[#1F2937] text-[0.95rem] focus:outline-none focus:border-[#1E6FD9]"
                 />
               </div>
 
-              <div className="mb-4">
+              <div className="mb-5">
                 <label
                   htmlFor="senha"
                   className="block font-semibold text-[#1F2937] text-[0.9rem] mb-1.5"
@@ -199,14 +198,9 @@ export function Login() {
                   type="password"
                   value={senha}
                   onChange={(e) => setSenha(e.target.value)}
-                  placeholder="Informe a senha institucional"
                   className="w-full border border-[#94A3B8] rounded px-3.5 py-2.5 bg-white text-[#1F2937] text-[0.95rem] focus:outline-none focus:border-[#1E6FD9]"
                 />
               </div>
-
-              <p className="text-[0.82rem] text-[#4B5563] mb-5 leading-relaxed">
-                Códigos de homologação: 1039 (UBS Lagoa do Itaenga), 1023 (UBS Carpina), 1001 (UBS Recife), 9002 (Central II GERES) e 9001 (Central I GERES).
-              </p>
 
               <button
                 type="submit"
