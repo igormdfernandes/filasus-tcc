@@ -566,7 +566,14 @@ export const confirmarPresenca = async (req: Request, res: Response): Promise<an
 export const cancelarSolicitacao = async (req: Request, res: Response): Promise<any> => {
   try {
     const id = String(req.params.id || '');
-    const { motivo, posConfirmacao } = req.body;
+    const { motivo, posConfirmacao, realizadoPorPerfil, municipioOperador } = req.body;
+
+    if (realizadoPorPerfil === 'admin_geres') {
+      return res.status(403).json({
+        error:
+          'O cancelamento assistido de solicitações individuais é de responsabilidade exclusiva da unidade municipal.',
+      });
+    }
 
     if (!motivo || !String(motivo).trim()) {
       return res.status(400).json({
@@ -583,6 +590,25 @@ export const cancelarSolicitacao = async (req: Request, res: Response): Promise<
       return res.status(404).json({ error: 'Solicitação não encontrada na fila.' });
     }
 
+    if (realizadoPorPerfil === 'atendente_cidade') {
+      const normalizar = (txt: string) =>
+        String(txt || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim()
+          .toLowerCase();
+
+      if (
+        !municipioOperador ||
+        normalizar(registro.usuario.municipio) !== normalizar(municipioOperador)
+      ) {
+        return res.status(403).json({
+          error:
+            'A unidade municipal só pode cancelar solicitações de pacientes residentes no próprio município.',
+        });
+      }
+    }
+
     const jaTinhaConfirmado =
       Boolean(posConfirmacao) ||
       registro.atendimentos?.some(
@@ -597,9 +623,18 @@ export const cancelarSolicitacao = async (req: Request, res: Response): Promise<
     }
 
     const motivoLimpo = String(motivo).trim();
+    const prefixoMunicipal =
+      'Cancelamento solicitado pelo paciente, realizado pelo perfil municipal';
+    const motivoFormatado =
+      realizadoPorPerfil === 'atendente_cidade'
+        ? motivoLimpo.startsWith(prefixoMunicipal)
+          ? motivoLimpo
+          : `${prefixoMunicipal} — ${motivoLimpo}`
+        : motivoLimpo;
+
     const motivoSalvo = jaTinhaConfirmado
-      ? `[★ PÓS-CONFIRMAÇÃO] ${motivoLimpo}`
-      : motivoLimpo;
+      ? `[★ PÓS-CONFIRMAÇÃO] ${motivoFormatado}`
+      : motivoFormatado;
 
     const atualizado = await prisma.filaDeEspera.update({
       where: { id },

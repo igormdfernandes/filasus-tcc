@@ -55,6 +55,12 @@ export function PainelAtendente() {
   const [prioridadeNova, setPrioridadeNova] = useState<'REGULAR' | 'IDOSO' | 'URGENTE'>('REGULAR');
   const [adicionando, setAdicionando] = useState(false);
 
+  // Cancelamento assistido pelo perfil municipal (solicitado pelo paciente)
+  const [itemParaCancelar, setItemParaCancelar] = useState<any | null>(null);
+  const [motivoCancelamentoMun, setMotivoCancelamentoMun] = useState('');
+  const [erroCancelamentoMun, setErroCancelamentoMun] = useState('');
+  const [cancelandoMun, setCancelandoMun] = useState(false);
+
   // Estados para alteração de senha visual na aba Perfil
   const [senhaAtual, setSenhaAtual] = useState('');
   const [novaSenha, setNovaSenha] = useState('');
@@ -271,6 +277,51 @@ export function PainelAtendente() {
         mensagem: msg,
         tipo: 'erro',
       });
+    }
+  };
+
+  const handleConfirmarCancelamentoMunicipal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!itemParaCancelar || !usuarioLogado) return;
+
+    const motivoLimpo = motivoCancelamentoMun.trim();
+    if (!motivoLimpo) {
+      setErroCancelamentoMun('Informe a justificativa do cancelamento solicitada pelo paciente.');
+      return;
+    }
+
+    const nomePaciente = itemParaCancelar.usuario?.nome || 'Paciente';
+    const nomeEsp = especialidadeSelecionada?.nome || siglaAtiva;
+    const idCancelado = itemParaCancelar.id;
+
+    try {
+      setCancelandoMun(true);
+      setErroCancelamentoMun('');
+      await api.post(`/fila/${idCancelado}/cancelar`, {
+        motivo: motivoLimpo,
+        realizadoPorPerfil: 'atendente_cidade',
+        municipioOperador: usuarioLogado.municipio,
+      });
+
+      await carregarFila(siglaAtiva, usuarioLogado);
+      await carregarCancelamentos(usuarioLogado);
+
+      setCancelandoMun(false);
+      setItemParaCancelar(null);
+      setMotivoCancelamentoMun('');
+
+      setAvisoModal({
+        aberto: true,
+        titulo: `Solicitação cancelada — ${nomeEsp}`,
+        mensagem: `Cancelamento de ${nomePaciente} registrado no histórico com o cabeçalho: "Cancelamento solicitado pelo paciente, realizado pelo perfil municipal".`,
+        tipo: 'sucesso',
+      });
+    } catch (error: any) {
+      console.error('Erro ao cancelar solicitação pelo município:', error);
+      setCancelandoMun(false);
+      setErroCancelamentoMun(
+        error.response?.data?.error || 'Não foi possível registrar o cancelamento.'
+      );
     }
   };
 
@@ -723,6 +774,9 @@ export function PainelAtendente() {
                       <th className="py-3.5 px-4 font-bold">Município (Cota)</th>
                       <th className="py-3.5 px-4 font-bold">Prioridade</th>
                       <th className="py-3.5 px-4 font-bold">Lote / Previsão</th>
+                      {!isAdminGeres && (
+                        <th className="py-3.5 px-4 font-bold text-right">Ação</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
@@ -782,6 +836,22 @@ export function PainelAtendente() {
                               </span>
                             )}
                           </td>
+                          {!isAdminGeres && (
+                            <td className="py-3.5 px-4 text-right">
+                              <a
+                                href={`#cancelar-${item.id}`}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  setMotivoCancelamentoMun('');
+                                  setErroCancelamentoMun('');
+                                  setItemParaCancelar(item);
+                                }}
+                                className="text-[#B91C1C] hover:text-[#7F1D1D] underline decoration-[#B91C1C] font-medium text-[0.92rem] cursor-pointer"
+                              >
+                                Cancelar
+                              </a>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -1182,7 +1252,7 @@ export function PainelAtendente() {
                   <span className="font-semibold text-[#1F2937] sm:text-right">
                     {isAdminGeres
                       ? 'Acompanhamento regional, execução da regulação mensal e auditoria analítica regional'
-                      : 'Inclusão de solicitações municipais, pesquisa na fila regional e auditoria municipal'}
+                      : 'Inclusão e cancelamento assistido de solicitações municipais, pesquisa na fila regional e auditoria municipal'}
                   </span>
                 </div>
               </div>
@@ -1253,6 +1323,94 @@ export function PainelAtendente() {
           </section>
         )}
       </main>
+
+      {/* Modal Acessível de Cancelamento Assistido pelo Perfil Municipal */}
+      {itemParaCancelar && !isAdminGeres && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            if (!cancelandoMun) setItemParaCancelar(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative bg-white border border-[#CBD5E1] border-t-4 border-t-[#B91C1C] rounded max-w-[500px] w-full p-6 shadow-lg"
+          >
+            <div className="flex items-start justify-between gap-4 mb-2 border-b border-[#E2E8F0] pb-2">
+              <h3 className="text-[1.06rem] font-bold text-[#0B2D63]">
+                Cancelar Solicitação — {especialidadeSelecionada?.nome}
+              </h3>
+              <button
+                type="button"
+                disabled={cancelandoMun}
+                onClick={() => setItemParaCancelar(null)}
+                aria-label="Fechar janela"
+                className="text-[#4B5563] hover:text-[#0B2D63] text-[0.9rem] font-bold px-2 py-0.5 border border-[#CBD5E1] rounded bg-[#F8FAFC] cursor-pointer"
+              >
+                X
+              </button>
+            </div>
+
+            <p className="text-[#374151] text-[0.92rem] mt-3 mb-2">
+              Paciente: <strong>{itemParaCancelar.usuario?.nome}</strong> (CPF:{' '}
+              <strong>{itemParaCancelar.usuario?.cpf}</strong>) — Posição:{' '}
+              <strong>{itemParaCancelar.posicaoCalculada}º</strong>
+            </p>
+
+            <p className="text-[#4B5563] text-[0.86rem] border-l-4 border-l-[#1E6FD9] pl-3 py-1 mb-3">
+              O registro será gravado automaticamente iniciando com:{' '}
+              <strong>
+                &ldquo;Cancelamento solicitado pelo paciente, realizado pelo perfil municipal&rdquo;
+              </strong>
+              , seguido da justificativa informada abaixo.
+            </p>
+
+            {erroCancelamentoMun && (
+              <p className="text-[#B91C1C] border-l-4 border-l-[#B91C1C] pl-3 py-1 text-[0.88rem] mb-3 font-semibold">
+                {erroCancelamentoMun}
+              </p>
+            )}
+
+            <form onSubmit={handleConfirmarCancelamentoMunicipal}>
+              <label
+                htmlFor="motivo-cancelamento-municipal"
+                className="block text-[0.88rem] font-semibold text-[#1F2937] mb-1.5"
+              >
+                Justificativa do cancelamento (obrigatória)
+              </label>
+              <textarea
+                id="motivo-cancelamento-municipal"
+                rows={3}
+                value={motivoCancelamentoMun}
+                onChange={(e) => setMotivoCancelamentoMun(e.target.value)}
+                placeholder="Ex.: Paciente compareceu à UBS informando que realizou o exame pela rede particular..."
+                className="w-full px-3.5 py-2.5 rounded border border-[#94A3B8] bg-white text-[#1F2937] text-[0.92rem] focus:outline-none focus:border-[#1E6FD9] mb-4"
+                required
+              />
+
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setItemParaCancelar(null)}
+                  disabled={cancelandoMun}
+                  className="px-4 py-2 rounded font-medium text-[0.9rem] text-[#374151] border border-[#CBD5E1] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="submit"
+                  disabled={cancelandoMun}
+                  className="bg-[#B91C1C] hover:opacity-90 disabled:opacity-50 text-white font-semibold text-[0.9rem] px-4 py-2 rounded transition-opacity cursor-pointer"
+                >
+                  {cancelandoMun ? 'Registrando...' : 'Confirmar cancelamento'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <ModalAviso
         aberto={avisoModal.aberto}
