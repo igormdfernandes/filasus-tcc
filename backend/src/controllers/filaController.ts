@@ -39,6 +39,40 @@ function agendamentoJaPassou(dataAgendada?: string | null, horaAgendada?: string
   return dataHoraAgendamento.getTime() < Date.now();
 }
 
+function gerarDataAgendamentoPorPrioridade(
+  prioridade: string,
+  indiceBalanceamento?: number
+): string {
+  const hoje = new Date();
+  let diasAdicionar: number;
+
+  if (prioridade === 'URGENTE') {
+    // Faixa de 1 a 7 dias (balanceamento uniforme por dia)
+    diasAdicionar =
+      indiceBalanceamento !== undefined
+        ? 1 + (indiceBalanceamento % 7)
+        : faker.number.int({ min: 1, max: 7 });
+  } else {
+    // IDOSO e REGULAR compartilham a faixa de 8 a 20 dias (13 dias),
+    // balanceados proporcionalmente para manter distribuição equivalente por dia
+    diasAdicionar =
+      indiceBalanceamento !== undefined
+        ? 8 + (indiceBalanceamento % 13)
+        : faker.number.int({ min: 8, max: 20 });
+  }
+
+  const dataFutura = new Date(
+    hoje.getFullYear(),
+    hoje.getMonth(),
+    hoje.getDate() + diasAdicionar
+  );
+
+  const dia = String(dataFutura.getDate()).padStart(2, '0');
+  const mes = String(dataFutura.getMonth() + 1).padStart(2, '0');
+  const ano = dataFutura.getFullYear();
+  return `${dia}/${mes}/${ano}`;
+}
+
 export const listarFila = async (req: Request, res: Response): Promise<any> => {
   try {
     const sigla = String(req.params.sigla || '');
@@ -165,6 +199,9 @@ export const aprovarLoteMes = async (req: Request, res: Response): Promise<any> 
     const loteParaAprovar = filaOrdenada.filter((item) => item.loteAtendimento === 1);
 
     const pacientesAprovados = [];
+    let idxUrgente = 0;
+    let idxIdoso = 0;
+    let idxRegular = 0;
 
     for (const registro of loteParaAprovar) {
       await prisma.filaDeEspera.update({
@@ -176,8 +213,17 @@ export const aprovarLoteMes = async (req: Request, res: Response): Promise<any> 
         },
       });
 
-      const dataFutura = faker.date.soon({ days: 15 });
-      const dataAgendada = dataFutura.toLocaleDateString('pt-BR');
+      const indiceGrupo =
+        registro.prioridade === 'URGENTE'
+          ? idxUrgente++
+          : registro.prioridade === 'IDOSO'
+          ? idxIdoso++
+          : idxRegular++;
+
+      const dataAgendada = gerarDataAgendamentoPorPrioridade(
+        registro.prioridade,
+        indiceGrupo
+      );
 
       const horas = faker.number.int({ min: 8, max: 17 }).toString().padStart(2, '0');
       const minutos = faker.helpers.arrayElement(['00', '15', '30', '45']);
@@ -568,10 +614,98 @@ export const cancelarSolicitacao = async (req: Request, res: Response): Promise<
       },
     });
 
+    // Se a solicitação cancelada já estava agendada (VEZ) e a data ainda é futura,
+    // repassa automaticamente a vaga exclusivamente para um paciente URGENTE aguardando
+    // na mesma especialidade/GERES (priorizando o mesmo município e depois a regional).
+    // Se não houver urgência aguardando, mantém o comportamento padrão (sem puxar idoso/regular).
+    let vagaRepassadaUrgencia = false;
+    if (registro.status === 'VEZ') {
+      const ultimoAtendimento =
+        registro.atendimentos && registro.atendimentos.length > 0
+          ? registro.atendimentos[registro.atendimentos.length - 1]
+          : null;
+
+      const dataAindaValida =
+        !ultimoAtendimento ||
+        !agendamentoJaPassou(ultimoAtendimento.dataAgendada, ultimoAtendimento.horaAgendada);
+
+      if (dataAindaValida) {
+        const infoGeres = obterGeresPorMunicipio(registro.usuario.municipio);
+        const nomesMunicipiosGeres = obterMunicipiosDaGeres(infoGeres.geres).map((m) => m.nome);
+
+        const urgentesAguardando = await prisma.filaDeEspera.findMany({
+          where: {
+            status: 'AGUARDANDO',
+            prioridade: 'URGENTE',
+            especialidadeId: registro.especialidadeId,
+            usuarioId: { not: registro.usuarioId },
+            usuario: {
+              municipio: { in: nomesMunicipiosGeres },
+            },
+          },
+          include: {
+            usuario: { select: { municipio: true } },
+          },
+          orderBy: {
+            dataEntrada: 'asc',
+          },
+        });
+
+        if (urgentesAguardando.length > 0) {
+          const munOrigemNorm = registro.usuario.municipio
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .trim()
+            .toLowerCase();
+
+          const urgenteMesmoMunicipio = urgentesAguardando.find(
+            (u) =>
+              u.usuario.municipio
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .trim()
+                .toLowerCase() === munOrigemNorm
+          );
+
+          const proximoUrgente = urgenteMesmoMunicipio || urgentesAguardando[0];
+
+          const dataRepasse =
+            ultimoAtendimento?.dataAgendada || gerarDataAgendamentoPorPrioridade('URGENTE');
+          const horaRepasse =
+            ultimoAtendimento?.horaAgendada ||
+            `${faker.number.int({ min: 8, max: 17 }).toString().padStart(2, '0')}:${faker.helpers.arrayElement(['00', '15', '30', '45'])}`;
+          const localRepasse =
+            ultimoAtendimento?.local ||
+            `${infoGeres.unidadeReferencia} - Sede ${infoGeres.sede} | Dr(a). ${faker.person.lastName()}`;
+
+          await prisma.filaDeEspera.update({
+            where: { id: proximoUrgente.id },
+            data: {
+              status: 'VEZ',
+              posicaoAtual: 1,
+              previsaoDias: 0,
+            },
+          });
+
+          await prisma.atendimento.create({
+            data: {
+              dataAgendada: dataRepasse,
+              horaAgendada: horaRepasse,
+              local: localRepasse,
+              filaDeEsperaId: proximoUrgente.id,
+            },
+          });
+
+          vagaRepassadaUrgencia = true;
+        }
+      }
+    }
+
     return res.status(200).json({
       message: 'Solicitação cancelada com sucesso.',
       solicitacao: atualizado,
       canceladoAposConfirmacao: jaTinhaConfirmado,
+      vagaRepassadaUrgencia,
     });
   } catch (error) {
     console.error('Erro no cancelarSolicitacao:', error);

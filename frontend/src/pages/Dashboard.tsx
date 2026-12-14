@@ -109,10 +109,12 @@ export function Dashboard() {
     try {
       setCancelando(true);
       setErroMotivo('');
-      await api.post(`/fila/${idCancelado}/cancelar`, {
+      const response = await api.post(`/fila/${idCancelado}/cancelar`, {
         motivo: motivoLimpo,
         posConfirmacao: true,
       });
+
+      const repassadaUrgencia = Boolean(response.data?.vagaRepassadaUrgencia);
 
       setFilas((prev) => prev.filter((f) => f.id !== idCancelado));
       setCancelando(false);
@@ -122,8 +124,9 @@ export function Dashboard() {
       setAvisoModal({
         aberto: true,
         titulo: `Agendamento cancelado — ${nomeEsp}`,
-        mensagem:
-          'O cancelamento e a justificativa informada foram registrados no histórico da Central de Regulação.',
+        mensagem: repassadaUrgencia
+          ? 'O cancelamento e a justificativa foram registrados na Central de Regulação, e a vaga liberada foi repassada automaticamente para a fila de urgência clínica da regional.'
+          : 'O cancelamento e a justificativa informada foram registrados no histórico da Central de Regulação.',
         tipo: 'sucesso',
       });
     } catch (error: any) {
