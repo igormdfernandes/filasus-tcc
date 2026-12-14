@@ -8,6 +8,8 @@ export function Dashboard() {
   const navigate = useNavigate();
   const [usuario, setUsuario] = useState<any | null>(null);
   const [filas, setFilas] = useState<any[]>([]);
+  const [historico, setHistorico] = useState<any[]>([]);
+  const [filtroHistorico, setFiltroHistorico] = useState<'TODOS' | 'CONCLUIDO' | 'CANCELADO'>('TODOS');
   const [loading, setLoading] = useState(true);
   const [presencasConfirmadas, setPresencasConfirmadas] = useState<Record<string, boolean>>(() => {
     try {
@@ -47,9 +49,13 @@ export function Dashboard() {
 
     const fetchMinhasFilas = async () => {
       try {
-        const response = await api.get('/fila/paciente/' + user.cpf);
-        const lista = response.data || [];
+        const [respAtivas, respHist] = await Promise.all([
+          api.get('/fila/paciente/' + user.cpf),
+          api.get('/fila/paciente/' + user.cpf + '/historico'),
+        ]);
+        const lista = respAtivas.data || [];
         setFilas(lista);
+        setHistorico(respHist.data || []);
 
         setPresencasConfirmadas((prev) => {
           const novo = { ...prev };
@@ -117,6 +123,12 @@ export function Dashboard() {
       const repassadaUrgencia = Boolean(response.data?.vagaRepassadaUrgencia);
 
       setFilas((prev) => prev.filter((f) => f.id !== idCancelado));
+      if (usuario?.cpf) {
+        api
+          .get('/fila/paciente/' + usuario.cpf + '/historico')
+          .then((r) => setHistorico(r.data || []))
+          .catch(() => {});
+      }
       setCancelando(false);
       setItemParaCancelar(null);
       setMotivoCancelamento('');
@@ -140,6 +152,10 @@ export function Dashboard() {
 
   const agendadas = filas.filter((f) => f.status === 'VEZ');
   const aguardando = filas.filter((f) => f.status === 'AGUARDANDO');
+  const historicoFiltrado =
+    filtroHistorico === 'TODOS'
+      ? historico
+      : historico.filter((h) => h.status === filtroHistorico);
 
   return (
     <div className="min-h-screen bg-[#EFF4FA] flex flex-col">
@@ -158,7 +174,8 @@ export function Dashboard() {
           </div>
           <div className="text-[0.95rem] text-[#4B5563]">
             Em espera: <strong className="text-[#0B2D63]">{loading ? '-' : aguardando.length}</strong> | Agendadas:{' '}
-            <strong className="text-[#0B2D63]">{loading ? '-' : agendadas.length}</strong>
+            <strong className="text-[#0B2D63]">{loading ? '-' : agendadas.length}</strong> | Histórico:{' '}
+            <strong className="text-[#0B2D63]">{loading ? '-' : historico.length}</strong>
           </div>
         </div>
 
@@ -186,6 +203,11 @@ export function Dashboard() {
                           <span className="font-bold text-[1.1rem] text-[#0B2D63]">
                             {item.especialidade.nome} ({item.especialidade.sigla})
                           </span>
+                          {item.numeroRegistro && (
+                            <span className="text-[0.88rem] font-semibold text-[#4B5563]">
+                              Registro nº {item.numeroRegistro}
+                            </span>
+                          )}
                           <span className="text-[#94A3B8]">—</span>
                           <span
                             className={`text-[0.95rem] font-semibold ${
@@ -265,6 +287,7 @@ export function Dashboard() {
               <table className="w-full text-left border-collapse text-[0.96rem]">
                 <thead>
                   <tr className="border-b border-[#CBD5E1] bg-[#E3EDF9] text-[#0B2D63] text-[0.84rem] uppercase">
+                    <th className="py-3.5 px-4 font-bold">Registro</th>
                     <th className="py-3.5 px-4 font-bold">Especialidade</th>
                     <th className="py-3.5 px-4 font-bold">Posição Regional</th>
                     <th className="py-3.5 px-4 font-bold">Previsão Estimada</th>
@@ -276,6 +299,9 @@ export function Dashboard() {
                 <tbody className="divide-y divide-[#E2E8F0]">
                   {aguardando.map((fila) => (
                     <tr key={fila.id} className="hover:bg-[#F8FAFC]">
+                      <td className="py-4 px-4 font-semibold text-[#0B2D63] whitespace-nowrap">
+                        {fila.numeroRegistro || '-'}
+                      </td>
                       <td className="py-4 px-4 font-semibold text-[#1F2937]">
                         {fila.especialidade.nome} ({fila.especialidade.sigla})
                       </td>
@@ -309,6 +335,130 @@ export function Dashboard() {
                       </td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* Histórico de Agendamentos (Atendidos, Data Encerrada e Cancelados) */}
+        <section className="mt-10">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3.5">
+            <h2 className="text-[1.08rem] font-bold text-[#0B2D63] border-l-4 border-l-[#0B2D63] pl-3">
+              Histórico de Agendamentos e Solicitações ({historicoFiltrado.length})
+            </h2>
+
+            {!loading && historico.length > 0 && (
+              <div className="flex items-center gap-2 text-[0.88rem]">
+                <label htmlFor="filtro-hist-paciente" className="font-semibold text-[#374151]">
+                  Exibir:
+                </label>
+                <select
+                  id="filtro-hist-paciente"
+                  value={filtroHistorico}
+                  onChange={(e) =>
+                    setFiltroHistorico(e.target.value as 'TODOS' | 'CONCLUIDO' | 'CANCELADO')
+                  }
+                  className="px-3 py-1.5 rounded border border-[#94A3B8] bg-white text-[#1F2937] font-medium focus:outline-none focus:border-[#1E6FD9]"
+                >
+                  <option value="TODOS">Todos os registros ({historico.length})</option>
+                  <option value="CONCLUIDO">
+                    Atendidos / Data encerrada ({historico.filter((h) => h.status === 'CONCLUIDO').length})
+                  </option>
+                  <option value="CANCELADO">
+                    Cancelados ({historico.filter((h) => h.status === 'CANCELADO').length})
+                  </option>
+                </select>
+              </div>
+            )}
+          </div>
+
+          {loading ? (
+            <p className="text-[#4B5563] text-[0.95rem] py-4">Carregando histórico...</p>
+          ) : historicoFiltrado.length === 0 ? (
+            <p className="text-[#4B5563] text-[0.95rem] py-5 border-t border-b border-[#CBD5E1]">
+              Não constam agendamentos concluídos ou cancelados no seu histórico.
+            </p>
+          ) : (
+            <div className="bg-white border border-[#CBD5E1] rounded overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[0.93rem]">
+                <thead>
+                  <tr className="border-b border-[#CBD5E1] bg-[#E3EDF9] text-[#0B2D63] text-[0.82rem] uppercase">
+                    <th className="py-3.5 px-4 font-bold">Registro</th>
+                    <th className="py-3.5 px-4 font-bold">Especialidade</th>
+                    <th className="py-3.5 px-4 font-bold">Situação</th>
+                    <th className="py-3.5 px-4 font-bold">Data / Local do Atendimento</th>
+                    <th className="py-3.5 px-4 font-bold">Observação / Justificativa</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {historicoFiltrado.map((item) => {
+                    const isCancelado = item.status === 'CANCELADO';
+                    const situacaoTexto = isCancelado
+                      ? item.canceladoAposConfirmacao
+                        ? 'Cancelado (pós-confirmação)'
+                        : 'Cancelado'
+                      : item.atendimento?.realizado
+                      ? 'Atendimento concluído'
+                      : 'Data de atendimento encerrada';
+
+                    return (
+                      <tr key={item.id} className="hover:bg-[#F8FAFC]">
+                        <td className="py-3.5 px-4 font-semibold text-[#0B2D63] whitespace-nowrap">
+                          {item.numeroRegistro || '-'}
+                        </td>
+                        <td className="py-3.5 px-4 font-semibold text-[#1F2937]">
+                          {item.especialidade?.nome} ({item.especialidade?.sigla})
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span
+                            className={`font-semibold ${
+                              isCancelado
+                                ? 'text-[#B91C1C]'
+                                : item.atendimento?.realizado
+                                ? 'text-[#1E6B34]'
+                                : 'text-[#4B5563]'
+                            }`}
+                          >
+                            {situacaoTexto}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-[#374151]">
+                          {item.atendimento ? (
+                            <div>
+                              <div>
+                                <strong>{item.atendimento.dataAgendada}</strong> às{' '}
+                                <strong>{item.atendimento.horaAgendada}</strong>
+                              </div>
+                              <div className="text-[0.84rem] text-[#6B7280]">
+                                {item.atendimento.local} — {item.atendimento.medico}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-[#6B7280]">Sem agendamento prévio (em fila)</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-[#374151] max-w-[340px]">
+                          {isCancelado ? (
+                            <div>
+                              <div>{item.motivoCancelamento || 'Cancelado pelo sistema'}</div>
+                              {item.dataCancelamento && (
+                                <div className="text-[0.82rem] text-[#6B7280] mt-0.5">
+                                  Em {new Date(item.dataCancelamento).toLocaleString('pt-BR')}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[#6B7280]">
+                              {item.atendimento?.presencaConfirmada
+                                ? 'Presença havia sido confirmada pelo paciente.'
+                                : 'Sem registro prévio de confirmação eletrônica.'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -52,6 +52,7 @@ enum PrioridadeFila {
 
 model FilaDeEspera {
   id                 String         @id @default(uuid())
+  numeroRegistro     Int            @unique @default(autoincrement())
   status             StatusFila
   prioridade         PrioridadeFila
   posicaoAtual       Int

@@ -73,6 +73,59 @@ function gerarDataAgendamentoPorPrioridade(
   return `${dia}/${mes}/${ano}`;
 }
 
+function normalizarTexto(txt?: string | null): string {
+  return String(txt || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function extrairLocalEMedico(
+  localBruto: string | null | undefined,
+  infoGeres: { unidadeReferencia: string; sede: string }
+): { local: string; medico: string } {
+  let localLimpo = `${infoGeres.unidadeReferencia} - Sede ${infoGeres.sede}`;
+  let medicoExtraido = 'Equipe Médica Especializada';
+
+  if (localBruto) {
+    if (localBruto.includes(' | ')) {
+      const partes = localBruto.split(' | ');
+      localLimpo = partes[0];
+      medicoExtraido = partes[1] || medicoExtraido;
+    } else if (localBruto.includes(' - Dr(a). ')) {
+      const partes = localBruto.split(' - Dr(a). ');
+      localLimpo = partes[0];
+      medicoExtraido = `Dr(a). ${partes[1]}`;
+    } else {
+      localLimpo = localBruto;
+    }
+  }
+
+  return { local: localLimpo, medico: medicoExtraido };
+}
+
+function parseDataHoraAgendamento(
+  dataAgendada?: string | null,
+  horaAgendada?: string | null
+): number {
+  if (!dataAgendada) return 0;
+  const partes = dataAgendada.trim().split('/');
+  if (partes.length !== 3) return 0;
+  const dia = Number(partes[0]);
+  const mes = Number(partes[1]);
+  const ano = Number(partes[2]);
+  if (!dia || !mes || !ano) return 0;
+  let hora = 0;
+  let minuto = 0;
+  if (horaAgendada && horaAgendada.includes(':')) {
+    const [h, m] = horaAgendada.trim().split(':');
+    hora = Number(h) || 0;
+    minuto = Number(m) || 0;
+  }
+  return new Date(ano, mes - 1, dia, hora, minuto, 0, 0).getTime();
+}
+
 export const listarFila = async (req: Request, res: Response): Promise<any> => {
   try {
     const sigla = String(req.params.sigla || '');
@@ -243,6 +296,7 @@ export const aprovarLoteMes = async (req: Request, res: Response): Promise<any> 
       });
 
       pacientesAprovados.push({
+        numeroRegistro: registro.numeroRegistro,
         posicao: registro.posicaoCalculada,
         nome: registro.usuario.nome,
         cpf: registro.usuario.cpf,
@@ -274,13 +328,6 @@ export const adicionarSolicitacao = async (req: Request, res: Response): Promise
   try {
     const { cpf, sigla, prioridade, geres, municipio, perfil } = req.body;
 
-    if (perfil === 'admin_geres') {
-      return res.status(403).json({
-        error:
-          'A inclusão de novas solicitações na fila é de responsabilidade exclusiva das unidades municipais.',
-      });
-    }
-
     if (!cpf || !sigla || !prioridade) {
       return res.status(400).json({
         error: 'CPF, sigla da especialidade e prioridade são obrigatórios.',
@@ -294,13 +341,22 @@ export const adicionarSolicitacao = async (req: Request, res: Response): Promise
       });
     }
 
-    let usuario = await prisma.usuario.findUnique({
-      where: { cpf: cpfLimpo },
-    });
-
     const regiaoEncontrada = Object.values(GERES_PE).find((r) => r.geres === geres);
     const municipioDefinido =
       municipio || (regiaoEncontrada ? regiaoEncontrada.sede : 'Lagoa do Itaenga');
+
+    if (perfil === 'admin_geres' && geres && municipio) {
+      const geresDoMun = obterGeresPorMunicipio(municipio).geres;
+      if (geresDoMun !== geres) {
+        return res.status(403).json({
+          error: `O município ${municipio} não pertence à jurisdição da ${geres}.`,
+        });
+      }
+    }
+
+    let usuario = await prisma.usuario.findUnique({
+      where: { cpf: cpfLimpo },
+    });
 
     if (!usuario) {
       usuario = await prisma.usuario.create({
@@ -315,15 +371,15 @@ export const adicionarSolicitacao = async (req: Request, res: Response): Promise
               : faker.date.birthdate({ min: 18, max: 58, mode: 'age' }),
         },
       });
+    } else if (perfil === 'admin_geres' && geres) {
+      const geresPaciente = obterGeresPorMunicipio(usuario.municipio).geres;
+      if (geresPaciente !== geres) {
+        return res.status(403).json({
+          error: `Este CPF pertence a um paciente cadastrado em ${usuario.municipio} (${geresPaciente}), fora da jurisdição da ${geres}.`,
+        });
+      }
     } else if (municipio) {
-      const normalizar = (txt: string) =>
-        txt
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .trim()
-          .toLowerCase();
-
-      if (normalizar(usuario.municipio) !== normalizar(municipio)) {
+      if (normalizarTexto(usuario.municipio) !== normalizarTexto(municipio)) {
         return res.status(403).json({
           error: `Este CPF pertence a um paciente cadastrado em ${usuario.municipio}. A inclusão é permitida apenas para residentes de ${municipio}.`,
         });
@@ -429,22 +485,10 @@ export const listarMinhasFilas = async (req: Request, res: Response): Promise<an
           continue;
         }
 
-        let localLimpo = `${infoGeres.unidadeReferencia} - Sede ${infoGeres.sede}`;
-        let medicoExtraido = 'Equipe Médica Especializada';
-
-        if (ultimoAtendimento?.local) {
-          if (ultimoAtendimento.local.includes(' | ')) {
-            const partes = ultimoAtendimento.local.split(' | ');
-            localLimpo = partes[0];
-            medicoExtraido = partes[1] || medicoExtraido;
-          } else if (ultimoAtendimento.local.includes(' - Dr(a). ')) {
-            const partes = ultimoAtendimento.local.split(' - Dr(a). ');
-            localLimpo = partes[0];
-            medicoExtraido = `Dr(a). ${partes[1]}`;
-          } else {
-            localLimpo = ultimoAtendimento.local;
-          }
-        }
+        const { local: localLimpo, medico: medicoExtraido } = extrairLocalEMedico(
+          ultimoAtendimento?.local,
+          infoGeres
+        );
 
         const presencaConfirmada = Boolean(
           ultimoAtendimento?.comentario === 'PRESENCA_CONFIRMADA' ||
@@ -453,6 +497,7 @@ export const listarMinhasFilas = async (req: Request, res: Response): Promise<an
 
         resultadoFinal.push({
           id: minhaFila.id,
+          numeroRegistro: minhaFila.numeroRegistro,
           status: 'VEZ',
           presencaConfirmada,
           especialidade: {
@@ -510,6 +555,7 @@ export const listarMinhasFilas = async (req: Request, res: Response): Promise<an
       if (meuRegistroCalculado) {
         resultadoFinal.push({
           id: minhaFila.id,
+          numeroRegistro: minhaFila.numeroRegistro,
           status: 'AGUARDANDO',
           especialidade: {
             nome: minhaFila.especialidade.nome,
@@ -571,14 +617,13 @@ export const confirmarPresenca = async (req: Request, res: Response): Promise<an
 export const cancelarSolicitacao = async (req: Request, res: Response): Promise<any> => {
   try {
     const id = String(req.params.id || '');
-    const { motivo, posConfirmacao, realizadoPorPerfil, municipioOperador } = req.body;
-
-    if (realizadoPorPerfil === 'admin_geres') {
-      return res.status(403).json({
-        error:
-          'O cancelamento assistido de solicitações individuais é de responsabilidade exclusiva da unidade municipal.',
-      });
-    }
+    const {
+      motivo,
+      posConfirmacao,
+      realizadoPorPerfil,
+      municipioOperador,
+      geresOperador,
+    } = req.body;
 
     if (!motivo || !String(motivo).trim()) {
       return res.status(400).json({
@@ -596,20 +641,20 @@ export const cancelarSolicitacao = async (req: Request, res: Response): Promise<
     }
 
     if (realizadoPorPerfil === 'atendente_cidade') {
-      const normalizar = (txt: string) =>
-        String(txt || '')
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .trim()
-          .toLowerCase();
-
       if (
         !municipioOperador ||
-        normalizar(registro.usuario.municipio) !== normalizar(municipioOperador)
+        normalizarTexto(registro.usuario.municipio) !== normalizarTexto(municipioOperador)
       ) {
         return res.status(403).json({
           error:
             'A unidade municipal só pode cancelar solicitações de pacientes residentes no próprio município.',
+        });
+      }
+    } else if (realizadoPorPerfil === 'admin_geres') {
+      const geresPaciente = obterGeresPorMunicipio(registro.usuario.municipio).geres;
+      if (!geresOperador || geresPaciente !== geresOperador) {
+        return res.status(403).json({
+          error: `A Central ${geresOperador || 'GERES'} só pode cancelar solicitações de municípios da sua regional.`,
         });
       }
     }
@@ -630,12 +675,19 @@ export const cancelarSolicitacao = async (req: Request, res: Response): Promise<
     const motivoLimpo = String(motivo).trim();
     const prefixoMunicipal =
       'Cancelamento solicitado pelo paciente, realizado pelo perfil municipal';
-    const motivoFormatado =
-      realizadoPorPerfil === 'atendente_cidade'
-        ? motivoLimpo.startsWith(prefixoMunicipal)
-          ? motivoLimpo
-          : `${prefixoMunicipal} — ${motivoLimpo}`
-        : motivoLimpo;
+    const prefixoRegional =
+      'Cancelamento solicitado pelo paciente, realizado pelo perfil regional (GERES)';
+
+    let motivoFormatado = motivoLimpo;
+    if (realizadoPorPerfil === 'atendente_cidade') {
+      motivoFormatado = motivoLimpo.startsWith(prefixoMunicipal)
+        ? motivoLimpo
+        : `${prefixoMunicipal} — ${motivoLimpo}`;
+    } else if (realizadoPorPerfil === 'admin_geres') {
+      motivoFormatado = motivoLimpo.startsWith(prefixoRegional)
+        ? motivoLimpo
+        : `${prefixoRegional} — ${motivoLimpo}`;
+    }
 
     const motivoSalvo = jaTinhaConfirmado
       ? `[★ PÓS-CONFIRMAÇÃO] ${motivoFormatado}`
@@ -941,4 +993,279 @@ export const analisarCancelamentos = async (req: Request, res: Response): Promis
     return res.status(500).json({ error: 'Erro interno ao analisar cancelamentos.' });
   }
 };
+
+export const listarHistoricoPaciente = async (req: Request, res: Response): Promise<any> => {
+  try {
+    const cpf = String(req.params.cpf || '').trim();
+    if (!cpf) {
+      return res.status(400).json({ error: 'CPF é obrigatório.' });
+    }
+
+    // Garante que eventuais agendamentos VEZ cuja data já passou sejam concluídos antes de listar o histórico
+    const vezAtivos = await prisma.filaDeEspera.findMany({
+      where: {
+        usuario: { cpf },
+        status: 'VEZ',
+      },
+      include: { atendimentos: true },
+    });
+
+    for (const item of vezAtivos) {
+      const ult = item.atendimentos[item.atendimentos.length - 1] || null;
+      if (ult && agendamentoJaPassou(ult.dataAgendada, ult.horaAgendada)) {
+        await prisma.filaDeEspera.update({
+          where: { id: item.id },
+          data: { status: 'CONCLUIDO' },
+        });
+        if (ult.comentario === 'PRESENCA_CONFIRMADA' && !ult.realizado) {
+          await prisma.atendimento.update({
+            where: { id: ult.id },
+            data: { realizado: true },
+          });
+        }
+      }
+    }
+
+    const historico = await prisma.filaDeEspera.findMany({
+      where: {
+        usuario: { cpf },
+        status: { in: ['CONCLUIDO', 'CANCELADO'] },
+      },
+      include: {
+        especialidade: true,
+        usuario: true,
+        atendimentos: true,
+      },
+      orderBy: {
+        dataEntrada: 'desc',
+      },
+    });
+
+    const prefixo = '[★ PÓS-CONFIRMAÇÃO] ';
+
+    const formatados = historico.map((item) => {
+      const infoGeres = obterGeresPorMunicipio(item.usuario.municipio);
+      const ult =
+        item.atendimentos && item.atendimentos.length > 0
+          ? item.atendimentos[item.atendimentos.length - 1]
+          : null;
+
+      const temPrefixo = item.motivoCancelamento?.startsWith(prefixo) || false;
+      const temAtendimentoConfirmado = Boolean(
+        ult && (ult.comentario === 'PRESENCA_CONFIRMADA' || ult.realizado)
+      );
+      const canceladoAposConfirmacao =
+        item.status === 'CANCELADO' && (temPrefixo || temAtendimentoConfirmado);
+      const motivoLimpo = temPrefixo
+        ? item.motivoCancelamento!.slice(prefixo.length)
+        : item.motivoCancelamento;
+
+      const { local, medico } = extrairLocalEMedico(ult?.local, infoGeres);
+
+      return {
+        id: item.id,
+        numeroRegistro: item.numeroRegistro,
+        status: item.status,
+        prioridade: item.prioridade,
+        dataEntrada: item.dataEntrada,
+        dataCancelamento: item.dataCancelamento,
+        motivoCancelamento: motivoLimpo,
+        canceladoAposConfirmacao,
+        geres: infoGeres.geres,
+        municipio: item.usuario.municipio,
+        especialidade: {
+          nome: item.especialidade.nome,
+          sigla: item.especialidade.sigla,
+        },
+        atendimento: ult
+          ? {
+              id: ult.id,
+              dataAgendada: ult.dataAgendada,
+              horaAgendada: ult.horaAgendada,
+              local,
+              medico,
+              realizado: Boolean(ult.realizado),
+              presencaConfirmada: temAtendimentoConfirmado,
+            }
+          : null,
+      };
+    });
+
+    formatados.sort((a, b) => {
+      const tA =
+        (a.dataCancelamento ? new Date(a.dataCancelamento).getTime() : 0) ||
+        (a.atendimento ? parseDataHoraAgendamento(a.atendimento.dataAgendada, a.atendimento.horaAgendada) : 0) ||
+        new Date(a.dataEntrada).getTime();
+      const tB =
+        (b.dataCancelamento ? new Date(b.dataCancelamento).getTime() : 0) ||
+        (b.atendimento ? parseDataHoraAgendamento(b.atendimento.dataAgendada, b.atendimento.horaAgendada) : 0) ||
+        new Date(b.dataEntrada).getTime();
+      return tB - tA;
+    });
+
+    return res.status(200).json(formatados);
+  } catch (error) {
+    console.error('Erro no listarHistoricoPaciente:', error);
+    return res.status(500).json({ error: 'Erro interno ao listar histórico do paciente.' });
+  }
+};
+
+export const listarAgendamentosInstitucional = async (
+  req: Request,
+  res: Response
+): Promise<any> => {
+  try {
+    const perfil = req.query.perfil ? String(req.query.perfil) : '';
+    const municipio = req.query.municipio ? String(req.query.municipio) : '';
+    const geresParam = req.query.geres ? String(req.query.geres) : '';
+    const statusParam = req.query.status ? String(req.query.status).toUpperCase() : 'VEZ';
+    const siglaParam = req.query.sigla ? String(req.query.sigla).toUpperCase() : 'TODAS';
+
+    const geresAlvo =
+      geresParam || (municipio ? obterGeresPorMunicipio(municipio).geres : 'II GERES');
+    const nomesMunicipiosGeres = obterMunicipiosDaGeres(geresAlvo).map((m) => m.nome);
+
+    const filtroUsuario =
+      perfil === 'atendente_cidade' && municipio
+        ? { municipio: { equals: municipio, mode: 'insensitive' as const } }
+        : { municipio: { in: nomesMunicipiosGeres } };
+
+    // Auto-conclui agendamentos VEZ vencidos no escopo antes de retornar
+    const vezNoEscopo = await prisma.filaDeEspera.findMany({
+      where: {
+        status: 'VEZ',
+        usuario: filtroUsuario,
+        ...(siglaParam !== 'TODAS' ? { especialidade: { sigla: siglaParam } } : {}),
+      },
+      include: { atendimentos: true },
+    });
+
+    for (const item of vezNoEscopo) {
+      const ult = item.atendimentos[item.atendimentos.length - 1] || null;
+      if (ult && agendamentoJaPassou(ult.dataAgendada, ult.horaAgendada)) {
+        await prisma.filaDeEspera.update({
+          where: { id: item.id },
+          data: { status: 'CONCLUIDO' },
+        });
+        if (ult.comentario === 'PRESENCA_CONFIRMADA' && !ult.realizado) {
+          await prisma.atendimento.update({
+            where: { id: ult.id },
+            data: { realizado: true },
+          });
+        }
+      }
+    }
+
+    const statusFiltro =
+      statusParam === 'CONCLUIDO'
+        ? ['CONCLUIDO' as const]
+        : statusParam === 'TODOS'
+        ? ['VEZ' as const, 'CONCLUIDO' as const]
+        : ['VEZ' as const];
+
+    const registros = await prisma.filaDeEspera.findMany({
+      where: {
+        status: { in: statusFiltro },
+        usuario: filtroUsuario,
+        ...(siglaParam !== 'TODAS' ? { especialidade: { sigla: siglaParam } } : {}),
+      },
+      include: {
+        usuario: {
+          select: {
+            id: true,
+            nome: true,
+            cpf: true,
+            municipio: true,
+          },
+        },
+        especialidade: {
+          select: {
+            id: true,
+            nome: true,
+            sigla: true,
+          },
+        },
+        atendimentos: true,
+      },
+      orderBy: {
+        numeroRegistro: 'desc',
+      },
+      take: statusParam === 'CONCLUIDO' ? 200 : 500,
+    });
+
+    const formatados = registros.map((item) => {
+      const infoGeres = obterGeresPorMunicipio(item.usuario.municipio);
+      const ult =
+        item.atendimentos && item.atendimentos.length > 0
+          ? item.atendimentos[item.atendimentos.length - 1]
+          : null;
+
+      const { local, medico } = extrairLocalEMedico(ult?.local, infoGeres);
+      const presencaConfirmada = Boolean(
+        ult && (ult.comentario === 'PRESENCA_CONFIRMADA' || ult.realizado)
+      );
+
+      return {
+        id: item.id,
+        numeroRegistro: item.numeroRegistro,
+        status: item.status,
+        prioridade: item.prioridade,
+        dataEntrada: item.dataEntrada,
+        usuario: item.usuario,
+        especialidade: item.especialidade,
+        geres: infoGeres.geres,
+        presencaConfirmada,
+        atendimento: ult
+          ? {
+              id: ult.id,
+              dataAgendada: ult.dataAgendada,
+              horaAgendada: ult.horaAgendada,
+              local,
+              medico,
+              realizado: Boolean(ult.realizado),
+              presencaConfirmada,
+            }
+          : null,
+      };
+    });
+
+    formatados.sort((a, b) => {
+      const tA = a.atendimento
+        ? parseDataHoraAgendamento(a.atendimento.dataAgendada, a.atendimento.horaAgendada)
+        : 0;
+      const tB = b.atendimento
+        ? parseDataHoraAgendamento(b.atendimento.dataAgendada, b.atendimento.horaAgendada)
+        : 0;
+      // Para VEZ (futuros), mostra os mais próximos primeiro; para CONCLUIDO, os mais recentes primeiro
+      if (statusParam === 'VEZ') {
+        return tA - tB;
+      }
+      return tB - tA;
+    });
+
+    return res.status(200).json(formatados);
+  } catch (error) {
+    console.error('Erro no listarAgendamentosInstitucional:', error);
+    return res.status(500).json({ error: 'Erro interno ao listar agendamentos.' });
+  }
+};
+
+export const listarMunicipiosDaGeresEndpoint = async (
+  req: Request,
+  res: Response
+): Promise<any> => {
+  try {
+    const geres = req.query.geres ? String(req.query.geres) : 'II GERES';
+    const municipios = obterMunicipiosDaGeres(geres).map((m) => ({
+      nome: m.nome,
+      codigo: m.codigo,
+      populacao: m.populacao,
+    }));
+    return res.status(200).json(municipios);
+  } catch (error) {
+    console.error('Erro no listarMunicipiosDaGeresEndpoint:', error);
+    return res.status(500).json({ error: 'Erro interno ao listar municípios.' });
+  }
+};
+
 

@@ -25,13 +25,25 @@ const normalizarTexto = (texto: string) =>
 export function PainelAtendente() {
   const navigate = useNavigate();
   const [usuarioLogado, setUsuarioLogado] = useState<any | null>(null);
-  const [secaoAtiva, setSecaoAtiva] = useState<'fila' | 'cancelamentos' | 'perfil'>('fila');
+  const [secaoAtiva, setSecaoAtiva] = useState<'fila' | 'agendamentos' | 'cancelamentos' | 'perfil'>('fila');
   const [siglaAtiva, setSiglaAtiva] = useState('DER');
   const [fila, setFila] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [aprovandoLote, setAprovandoLote] = useState(false);
 
-  // Pesquisa por nome/CPF na fila (contas de município)
+  // Municípios da GERES (para seleção na conta GERES e filtros)
+  const [municipiosGeres, setMunicipiosGeres] = useState<string[]>([]);
+  const [municipioNovo, setMunicipioNovo] = useState('');
+
+  // Consulta de Agendamentos Regulados (VEZ) e Atendimentos Realizados (CONCLUIDO)
+  const [agendamentos, setAgendamentos] = useState<any[]>([]);
+  const [loadingAgendamentos, setLoadingAgendamentos] = useState(false);
+  const [statusAgendamentoFiltro, setStatusAgendamentoFiltro] = useState<'VEZ' | 'CONCLUIDO'>('VEZ');
+  const [siglaAgendamentoFiltro, setSiglaAgendamentoFiltro] = useState('TODAS');
+  const [munAgendamentoFiltro, setMunAgendamentoFiltro] = useState('TODOS');
+  const [buscaAgendamento, setBuscaAgendamento] = useState('');
+
+  // Pesquisa por nome, CPF ou nº de registro na fila
   const [buscaPacienteFila, setBuscaPacienteFila] = useState('');
 
   // Histórico de Cancelamentos (Bloco 1: Registros Individuais)
@@ -149,11 +161,55 @@ export function PainelAtendente() {
     }
   };
 
+  const carregarAgendamentos = async (
+    user: any,
+    status: 'VEZ' | 'CONCLUIDO',
+    sigla: string
+  ) => {
+    try {
+      setLoadingAgendamentos(true);
+      const params = new URLSearchParams({
+        perfil: user.perfil || '',
+        geres: user.geres || '',
+        municipio: user.municipio || '',
+        status,
+        sigla,
+      });
+      const response = await api.get(`/fila/agendamentos?${params.toString()}`);
+      setAgendamentos(response.data || []);
+    } catch (error) {
+      console.error('Erro ao carregar agendamentos:', error);
+    } finally {
+      setLoadingAgendamentos(false);
+    }
+  };
+
+  useEffect(() => {
+    if (usuarioLogado?.geres && usuarioLogado.perfil === 'admin_geres') {
+      api
+        .get(`/fila/municipios?geres=${encodeURIComponent(usuarioLogado.geres)}`)
+        .then((res) => {
+          const nomes = (res.data || []).map((m: any) => m.nome);
+          setMunicipiosGeres(nomes);
+          if (nomes.length > 0 && !municipioNovo) {
+            setMunicipioNovo(usuarioLogado.sede || nomes[0]);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [usuarioLogado]);
+
   useEffect(() => {
     if (usuarioLogado?.geres && secaoAtiva === 'fila') {
       carregarFila(siglaAtiva, usuarioLogado);
     }
   }, [siglaAtiva, usuarioLogado, secaoAtiva]);
+
+  useEffect(() => {
+    if (usuarioLogado && secaoAtiva === 'agendamentos') {
+      carregarAgendamentos(usuarioLogado, statusAgendamentoFiltro, siglaAgendamentoFiltro);
+    }
+  }, [usuarioLogado, secaoAtiva, statusAgendamentoFiltro, siglaAgendamentoFiltro]);
 
   useEffect(() => {
     if (usuarioLogado && secaoAtiva === 'cancelamentos') {
@@ -179,24 +235,27 @@ export function PainelAtendente() {
 
   const handleAdicionarSolicitacao = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!usuarioLogado || usuarioLogado.perfil !== 'atendente_cidade') return;
+    if (!usuarioLogado) return;
 
-    const cpfLimpo = cpfNovo.replace(/\D/g, '');
-    if (!cpfLimpo || cpfLimpo.length !== 11) {
+    const cpfLimpo = cpfNovo.trim();
+    if (!/^\d{11}$/.test(cpfLimpo)) {
       setAvisoModal({
         aberto: true,
         titulo: 'CPF inválido',
-        mensagem: 'Informe um CPF válido contendo 11 dígitos numéricos.',
+        mensagem: 'Informe um CPF válido contendo exatamente 11 dígitos numéricos.',
         tipo: 'erro',
       });
       return;
     }
 
-    const municipioSolicitante = usuarioLogado.municipio;
+    const municipioSolicitante =
+      usuarioLogado.perfil === 'admin_geres'
+        ? municipioNovo || usuarioLogado.sede
+        : usuarioLogado.municipio;
 
     try {
       setAdicionando(true);
-      await api.post('/fila/adicionar', {
+      const response = await api.post('/fila/adicionar', {
         cpf: cpfLimpo,
         sigla: siglaNova,
         prioridade: prioridadeNova,
@@ -204,6 +263,9 @@ export function PainelAtendente() {
         municipio: municipioSolicitante,
         perfil: usuarioLogado.perfil,
       });
+
+      const numReg = response.data?.solicitacao?.numeroRegistro;
+      const munFinal = response.data?.solicitacao?.usuario?.municipio || municipioSolicitante;
 
       setCpfNovo('');
 
@@ -219,7 +281,7 @@ export function PainelAtendente() {
       setAvisoModal({
         aberto: true,
         titulo: 'Solicitação registrada',
-        mensagem: `Paciente (CPF ${cpfLimpo}) incluído pelo município de ${municipioSolicitante} na fila regional da ${usuarioLogado.geres}.`,
+        mensagem: `${numReg ? `Registro nº ${numReg} — ` : ''}Paciente (CPF ${cpfLimpo}) incluído para o município de ${munFinal} na fila regional da ${usuarioLogado.geres}.`,
         tipo: 'sucesso',
       });
     } catch (error: any) {
@@ -256,7 +318,7 @@ export function PainelAtendente() {
 
       const listaFormatada = (aprovados || []).map(
         (p: any) =>
-          `${p.posicao}º — ${p.nome} (${p.prioridade} | ${p.municipio}) — Agendado: ${p.dataAgendada} às ${p.horaAgendada}`
+          `${p.posicao}º — [Reg. ${p.numeroRegistro || '-'}] ${p.nome} (${p.prioridade} | ${p.municipio}) — Agendado: ${p.dataAgendada} às ${p.horaAgendada}`
       );
 
       setAvisoModal({
@@ -291,19 +353,32 @@ export function PainelAtendente() {
     }
 
     const nomePaciente = itemParaCancelar.usuario?.nome || 'Paciente';
-    const nomeEsp = especialidadeSelecionada?.nome || siglaAtiva;
+    const nomeEsp =
+      itemParaCancelar.especialidade?.nome || especialidadeSelecionada?.nome || siglaAtiva;
+    const numReg = itemParaCancelar.numeroRegistro;
     const idCancelado = itemParaCancelar.id;
 
     try {
       setCancelandoMun(true);
       setErroCancelamentoMun('');
-      await api.post(`/fila/${idCancelado}/cancelar`, {
+      const resp = await api.post(`/fila/${idCancelado}/cancelar`, {
         motivo: motivoLimpo,
-        realizadoPorPerfil: 'atendente_cidade',
+        realizadoPorPerfil: usuarioLogado.perfil,
         municipioOperador: usuarioLogado.municipio,
+        geresOperador: usuarioLogado.geres,
       });
 
-      await carregarFila(siglaAtiva, usuarioLogado);
+      const repassadaUrgencia = Boolean(resp.data?.vagaRepassadaUrgencia);
+
+      if (secaoAtiva === 'agendamentos') {
+        await carregarAgendamentos(
+          usuarioLogado,
+          statusAgendamentoFiltro,
+          siglaAgendamentoFiltro
+        );
+      } else {
+        await carregarFila(siglaAtiva, usuarioLogado);
+      }
       await carregarCancelamentos(usuarioLogado);
 
       setCancelandoMun(false);
@@ -313,11 +388,13 @@ export function PainelAtendente() {
       setAvisoModal({
         aberto: true,
         titulo: `Solicitação cancelada — ${nomeEsp}`,
-        mensagem: `A solicitação de ${nomePaciente} foi cancelada e registrada no histórico de cancelamentos.`,
+        mensagem: repassadaUrgencia
+          ? `${numReg ? `Registro nº ${numReg} — ` : ''}A solicitação de ${nomePaciente} foi cancelada e a vaga agendada foi repassada automaticamente para a fila de urgência clínica da regional.`
+          : `${numReg ? `Registro nº ${numReg} — ` : ''}A solicitação de ${nomePaciente} foi cancelada e registrada no histórico de cancelamentos.`,
         tipo: 'sucesso',
       });
     } catch (error: any) {
-      console.error('Erro ao cancelar solicitação pelo município:', error);
+      console.error('Erro ao cancelar solicitação:', error);
       setCancelandoMun(false);
       setErroCancelamentoMun(
         error.response?.data?.error || 'Não foi possível registrar o cancelamento.'
@@ -349,20 +426,39 @@ export function PainelAtendente() {
   const vagasMensaisGeres =
     fila[0]?.vagasMensais || vagasLote1Count || especialidadeSelecionada?.vagasBase || 10;
 
-  // Filtragem por nome ou CPF na lista de espera (contas de município)
+  // Filtragem por nome, CPF ou nº de registro na lista de espera (Município e GERES)
   const termoBuscaNorm = normalizarTexto(buscaPacienteFila);
-  const filaExibida =
-    !isAdminGeres && termoBuscaNorm
-      ? fila.filter((item) => {
-          const nomeNorm = normalizarTexto(item.usuario?.nome || '');
-          const cpfLimpo = String(item.usuario?.cpf || '').replace(/\D/g, '');
-          const termoDigitos = termoBuscaNorm.replace(/\D/g, '');
-          return (
-            nomeNorm.includes(termoBuscaNorm) ||
-            (termoDigitos.length > 0 && cpfLimpo.includes(termoDigitos))
-          );
-        })
-      : fila;
+  const filaExibida = termoBuscaNorm
+    ? fila.filter((item) => {
+        const nomeNorm = normalizarTexto(item.usuario?.nome || '');
+        const cpfLimpo = String(item.usuario?.cpf || '').replace(/\D/g, '');
+        const regStr = String(item.numeroRegistro || '');
+        const termoDigitos = termoBuscaNorm.replace(/\D/g, '');
+        return (
+          nomeNorm.includes(termoBuscaNorm) ||
+          (termoDigitos.length > 0 &&
+            (cpfLimpo.includes(termoDigitos) || regStr.includes(termoDigitos)))
+        );
+      })
+    : fila;
+
+  // Filtragem da aba Agendamentos / Atendimentos Realizados (Município e GERES)
+  const termoAgendNorm = normalizarTexto(buscaAgendamento);
+  const agendamentosFiltrados = agendamentos.filter((item) => {
+    if (isAdminGeres && munAgendamentoFiltro !== 'TODOS' && item.usuario?.municipio !== munAgendamentoFiltro) {
+      return false;
+    }
+    if (!termoAgendNorm) return true;
+    const nomeNorm = normalizarTexto(item.usuario?.nome || '');
+    const cpfLimpo = String(item.usuario?.cpf || '').replace(/\D/g, '');
+    const regStr = String(item.numeroRegistro || '');
+    const termoDigitos = termoAgendNorm.replace(/\D/g, '');
+    return (
+      nomeNorm.includes(termoAgendNorm) ||
+      (termoDigitos.length > 0 &&
+        (cpfLimpo.includes(termoDigitos) || regStr.includes(termoDigitos)))
+    );
+  });
 
   // Bloco 1: Cancelamentos individuais filtrados de forma independente (GERES)
   const cancelamentosIndividuaisFiltrados = isAdminGeres
@@ -509,6 +605,17 @@ export function PainelAtendente() {
               </button>
 
               <button
+                onClick={() => setSecaoAtiva('agendamentos')}
+                className={`pb-1 transition-colors cursor-pointer ${
+                  secaoAtiva === 'agendamentos'
+                    ? 'text-[#1351B4] font-bold border-b-2 border-[#5AA828]'
+                    : 'text-[#374151] hover:text-[#1351B4] font-medium'
+                }`}
+              >
+                Agendamentos e Atendimentos
+              </button>
+
+              <button
                 onClick={() => setSecaoAtiva('cancelamentos')}
                 className={`pb-1 transition-colors cursor-pointer ${
                   secaoAtiva === 'cancelamentos'
@@ -568,91 +675,105 @@ export function PainelAtendente() {
 
         {secaoAtiva === 'fila' ? (
           <>
-            {/* Inclusão de Solicitação — Exclusiva do perfil Municipal */}
-            {!isAdminGeres && (
-              <section className="bg-white border border-[#CBD5E1] rounded p-5 mb-7">
-                <div className="text-[1.02rem] font-bold text-[#0B2D63] border-l-4 border-l-[#5AA828] pl-3 mb-4">
-                  Incluir Nova Solicitação na Fila
+            {/* Inclusão de Solicitação — Disponível para Município e GERES */}
+            <section className="bg-white border border-[#CBD5E1] rounded p-5 mb-7">
+              <div className="text-[1.02rem] font-bold text-[#0B2D63] border-l-4 border-l-[#5AA828] pl-3 mb-4">
+                Incluir Nova Solicitação na Fila
+              </div>
+              <form
+                onSubmit={handleAdicionarSolicitacao}
+                className="grid grid-cols-1 sm:grid-cols-5 gap-4 items-end text-[0.92rem]"
+              >
+                <div>
+                  <label className="block font-semibold text-[#374151] mb-1.5">
+                    CPF do Paciente
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={14}
+                    value={cpfNovo}
+                    onChange={(e) => setCpfNovo(e.target.value)}
+                    placeholder="Somente números"
+                    className="w-full px-3 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] focus:outline-none focus:border-[#1E6FD9]"
+                    required
+                  />
                 </div>
-                <form
-                  onSubmit={handleAdicionarSolicitacao}
-                  className="grid grid-cols-1 sm:grid-cols-5 gap-4 items-end text-[0.92rem]"
-                >
-                  <div>
-                    <label className="block font-semibold text-[#374151] mb-1.5">
-                      CPF do Paciente
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={14}
-                      value={cpfNovo}
-                      onChange={(e) => setCpfNovo(e.target.value)}
-                      placeholder="Somente números"
-                      className="w-full px-3 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] focus:outline-none focus:border-[#1E6FD9]"
-                      required
-                    />
-                  </div>
 
-                  <div>
-                    <label className="block font-semibold text-[#374151] mb-1.5">
-                      Município Solicitante
-                    </label>
+                <div>
+                  <label className="block font-semibold text-[#374151] mb-1.5">
+                    Município Solicitante
+                  </label>
+                  {isAdminGeres ? (
+                    <select
+                      value={municipioNovo}
+                      onChange={(e) => setMunicipioNovo(e.target.value)}
+                      className="w-full px-3 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] focus:outline-none focus:border-[#1E6FD9]"
+                    >
+                      {(municipiosGeres.length > 0 ? municipiosGeres : [usuarioLogado.sede]).map(
+                        (mun) => (
+                          <option key={mun} value={mun}>
+                            {mun}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  ) : (
                     <input
                       type="text"
                       value={usuarioLogado.municipio}
                       disabled
                       className="w-full px-3 py-2 rounded border border-[#CBD5E1] bg-[#EBF1F8] text-[#4B5563] font-medium cursor-not-allowed"
                     />
-                  </div>
+                  )}
+                </div>
 
-                  <div>
-                    <label className="block font-semibold text-[#374151] mb-1.5">
-                      Especialidade
-                    </label>
-                    <select
-                      value={siglaNova}
-                      onChange={(e) => setSiglaNova(e.target.value)}
-                      className="w-full px-3 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] focus:outline-none focus:border-[#1E6FD9]"
-                    >
-                      {ESPECIALIDADES.map((esp) => (
-                        <option key={esp.sigla} value={esp.sigla}>
-                          {esp.nome} ({esp.sigla})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <div>
+                  <label className="block font-semibold text-[#374151] mb-1.5">
+                    Especialidade
+                  </label>
+                  <select
+                    value={siglaNova}
+                    onChange={(e) => setSiglaNova(e.target.value)}
+                    className="w-full px-3 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] focus:outline-none focus:border-[#1E6FD9]"
+                  >
+                    {ESPECIALIDADES.map((esp) => (
+                      <option key={esp.sigla} value={esp.sigla}>
+                        {esp.nome} ({esp.sigla})
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-                  <div>
-                    <label className="block font-semibold text-[#374151] mb-1.5">
-                      Prioridade Clínica
-                    </label>
-                    <select
-                      value={prioridadeNova}
-                      onChange={(e) =>
-                        setPrioridadeNova(
-                          e.target.value as 'REGULAR' | 'IDOSO' | 'URGENTE'
-                        )
-                      }
-                      className="w-full px-3 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] focus:outline-none focus:border-[#1E6FD9]"
-                    >
-                      <option value="REGULAR">Regular (33%)</option>
-                      <option value="IDOSO">Idoso 60+ (33%)</option>
-                      <option value="URGENTE">Urgência (34%)</option>
-                    </select>
-                  </div>
+                <div>
+                  <label className="block font-semibold text-[#374151] mb-1.5">
+                    Prioridade Clínica
+                  </label>
+                  <select
+                    value={prioridadeNova}
+                    onChange={(e) =>
+                      setPrioridadeNova(
+                        e.target.value as 'REGULAR' | 'IDOSO' | 'URGENTE'
+                      )
+                    }
+                    className="w-full px-3 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] focus:outline-none focus:border-[#1E6FD9]"
+                  >
+                    <option value="REGULAR">Regular (33%)</option>
+                    <option value="IDOSO">Idoso 60+ (33%)</option>
+                    <option value="URGENTE">Urgência (34%)</option>
+                  </select>
+                </div>
 
-                  <div>
-                    <button
-                      type="submit"
-                      disabled={adicionando || loading}
-                      className="w-full bg-[#1E6FD9] hover:bg-[#1351B4] disabled:opacity-50 text-white font-semibold py-2 px-4 rounded transition-colors cursor-pointer"
-                    >
-                      {adicionando ? 'Registrando...' : 'Registrar solicitação'}
-                    </button>
-                  </div>
-                </form>
-              </section>
-            )}
+                <div>
+                  <button
+                    type="submit"
+                    disabled={adicionando || loading}
+                    className="w-full bg-[#1E6FD9] hover:bg-[#1351B4] disabled:opacity-50 text-white font-semibold py-2 px-4 rounded transition-colors cursor-pointer"
+                  >
+                    {adicionando ? 'Registrando...' : 'Registrar solicitação'}
+                  </button>
+                </div>
+              </form>
+            </section>
 
             {/* Barra de Controle da Especialidade, Pesquisa Municipal e Aprovação Mensal */}
             <div className="flex flex-col gap-4 mb-5 pb-4 border-b border-[#CBD5E1]">
@@ -714,42 +835,40 @@ export function PainelAtendente() {
                 )}
               </div>
 
-              {/* Pesquisa por Nome ou CPF na Fila (Exclusivo para Contas de Município) */}
-              {!isAdminGeres && (
-                <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-2">
-                  <label
-                    htmlFor="busca-paciente-fila"
-                    className="text-[0.92rem] font-semibold text-[#0B2D63] shrink-0"
-                  >
-                    Pesquisar paciente na fila:
-                  </label>
-                  <input
-                    id="busca-paciente-fila"
-                    type="text"
-                    value={buscaPacienteFila}
-                    onChange={(e) => setBuscaPacienteFila(e.target.value)}
-                    placeholder="Digite o nome completo, parte do nome ou CPF do munícipe..."
-                    className="flex-1 max-w-[480px] px-3.5 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] text-[0.93rem] focus:outline-none focus:border-[#1E6FD9]"
-                  />
-                  {buscaPacienteFila.trim() !== '' && (
-                    <div className="flex items-center gap-3 text-[0.9rem]">
-                      <span className="text-[#4B5563]">
-                        Encontrados: <strong className="text-[#0B2D63]">{filaExibida.length}</strong> de {fila.length}
-                      </span>
-                      <a
-                        href="#limpar-busca"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setBuscaPacienteFila('');
-                        }}
-                        className="text-[#0047AB] hover:text-[#002D72] underline decoration-[#0047AB] font-medium cursor-pointer"
-                      >
-                        Limpar busca
-                      </a>
-                    </div>
-                  )}
-                </div>
-              )}
+              {/* Pesquisa por Nome, CPF ou Registro na Fila (Município e GERES) */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-2">
+                <label
+                  htmlFor="busca-paciente-fila"
+                  className="text-[0.92rem] font-semibold text-[#0B2D63] shrink-0"
+                >
+                  Pesquisar na fila:
+                </label>
+                <input
+                  id="busca-paciente-fila"
+                  type="text"
+                  value={buscaPacienteFila}
+                  onChange={(e) => setBuscaPacienteFila(e.target.value)}
+                  placeholder="Digite o nº de registro, nome completo, parte do nome ou CPF..."
+                  className="flex-1 max-w-[520px] px-3.5 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] text-[0.93rem] focus:outline-none focus:border-[#1E6FD9]"
+                />
+                {buscaPacienteFila.trim() !== '' && (
+                  <div className="flex items-center gap-3 text-[0.9rem]">
+                    <span className="text-[#4B5563]">
+                      Encontrados: <strong className="text-[#0B2D63]">{filaExibida.length}</strong> de {fila.length}
+                    </span>
+                    <a
+                      href="#limpar-busca"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setBuscaPacienteFila('');
+                      }}
+                      className="text-[#0047AB] hover:text-[#002D72] underline decoration-[#0047AB] font-medium cursor-pointer"
+                    >
+                      Limpar busca
+                    </a>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Tabela Institucional da Fila Regional */}
@@ -769,14 +888,13 @@ export function PainelAtendente() {
                   <thead>
                     <tr className="border-b border-[#CBD5E1] bg-[#E3EDF9] text-[#0B2D63] text-[0.82rem] uppercase">
                       <th className="py-3.5 px-4 font-bold">Posição</th>
+                      <th className="py-3.5 px-4 font-bold">Registro</th>
                       <th className="py-3.5 px-4 font-bold">Paciente</th>
                       <th className="py-3.5 px-4 font-bold">CPF</th>
                       <th className="py-3.5 px-4 font-bold">Município (Cota)</th>
                       <th className="py-3.5 px-4 font-bold">Prioridade</th>
                       <th className="py-3.5 px-4 font-bold">Lote / Previsão</th>
-                      {!isAdminGeres && (
-                        <th className="py-3.5 px-4 font-bold text-right">Ação</th>
-                      )}
+                      <th className="py-3.5 px-4 font-bold text-right">Ação</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
@@ -788,13 +906,16 @@ export function PainelAtendente() {
                           key={item.id}
                           className="hover:bg-[#F8FAFC]"
                         >
-                          <td className="py-3.5 px-4 font-bold text-[#0B2D63]">
+                          <td className="py-3.5 px-4 font-bold text-[#0B2D63] whitespace-nowrap">
                             {item.posicaoCalculada}º
                             {!isAdminGeres && item.totalFilaRegional ? (
                               <span className="font-normal text-[#6B7280] text-[0.82rem] ml-1">
                                 / {item.totalFilaRegional}
                               </span>
                             ) : null}
+                          </td>
+                          <td className="py-3.5 px-4 font-semibold text-[#0B2D63] whitespace-nowrap">
+                            {item.numeroRegistro || '-'}
                           </td>
                           <td className="py-3.5 px-4 font-medium text-[#1F2937]">
                             {item.usuario?.nome}
@@ -836,22 +957,20 @@ export function PainelAtendente() {
                               </span>
                             )}
                           </td>
-                          {!isAdminGeres && (
-                            <td className="py-3.5 px-4 text-right">
-                              <a
-                                href={`#cancelar-${item.id}`}
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  setMotivoCancelamentoMun('');
-                                  setErroCancelamentoMun('');
-                                  setItemParaCancelar(item);
-                                }}
-                                className="text-[#B91C1C] hover:text-[#7F1D1D] underline decoration-[#B91C1C] font-medium text-[0.92rem] cursor-pointer"
-                              >
-                                Cancelar
-                              </a>
-                            </td>
-                          )}
+                          <td className="py-3.5 px-4 text-right">
+                            <a
+                              href={`#cancelar-${item.id}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                setMotivoCancelamentoMun('');
+                                setErroCancelamentoMun('');
+                                setItemParaCancelar(item);
+                              }}
+                              className="text-[#B91C1C] hover:text-[#7F1D1D] underline decoration-[#B91C1C] font-medium text-[0.92rem] cursor-pointer"
+                            >
+                              Cancelar
+                            </a>
+                          </td>
                         </tr>
                       );
                     })}
@@ -860,6 +979,209 @@ export function PainelAtendente() {
               </div>
             )}
           </>
+        ) : secaoAtiva === 'agendamentos' ? (
+          /* Consulta de Agendamentos Regulados (VEZ) e Atendimentos Realizados (CONCLUIDO) */
+          <section className="bg-white border border-[#CBD5E1] rounded p-5">
+            <div className="border-b border-[#E2E8F0] pb-4 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[1.08rem] font-bold text-[#0B2D63] border-l-4 border-l-[#5AA828] pl-3">
+                  {statusAgendamentoFiltro === 'VEZ'
+                    ? `Agendamentos Regulados — Aguardando Data (${agendamentosFiltrados.length})`
+                    : `Atendimentos Realizados / Encerrados Recentes (${agendamentosFiltrados.length})`}
+                </h2>
+                <p className="text-[0.9rem] text-[#4B5563] mt-1">
+                  {isAdminGeres
+                    ? `Escopo regional (${usuarioLogado.geres}): consulte detalhes de agendamentos liberados ou atendimentos recentes.`
+                    : `Escopo municipal (${usuarioLogado.municipio}): consulte detalhes para informar ao paciente ou cancelar mediante solicitação.`}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 text-[0.88rem]">
+                <button
+                  type="button"
+                  onClick={() => setStatusAgendamentoFiltro('VEZ')}
+                  className={`px-3.5 py-2 rounded font-semibold border transition-colors cursor-pointer ${
+                    statusAgendamentoFiltro === 'VEZ'
+                      ? 'bg-[#1351B4] text-white border-[#1351B4]'
+                      : 'bg-white text-[#374151] border-[#CBD5E1] hover:bg-[#F1F5F9]'
+                  }`}
+                >
+                  Aguardando data
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatusAgendamentoFiltro('CONCLUIDO')}
+                  className={`px-3.5 py-2 rounded font-semibold border transition-colors cursor-pointer ${
+                    statusAgendamentoFiltro === 'CONCLUIDO'
+                      ? 'bg-[#1351B4] text-white border-[#1351B4]'
+                      : 'bg-white text-[#374151] border-[#CBD5E1] hover:bg-[#F1F5F9]'
+                  }`}
+                >
+                  Atendimentos realizados
+                </button>
+              </div>
+            </div>
+
+            {/* Filtros reativos */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-5 text-[0.9rem]">
+              <div className={isAdminGeres ? 'sm:col-span-2' : 'sm:col-span-3'}>
+                <label className="block font-semibold text-[#374151] mb-1">
+                  Pesquisar por Registro, Nome ou CPF
+                </label>
+                <input
+                  type="text"
+                  value={buscaAgendamento}
+                  onChange={(e) => setBuscaAgendamento(e.target.value)}
+                  placeholder="Ex.: 200000001, nome do paciente ou CPF..."
+                  className="w-full px-3 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] focus:outline-none focus:border-[#1E6FD9]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#374151] mb-1">
+                  Especialidade
+                </label>
+                <select
+                  value={siglaAgendamentoFiltro}
+                  onChange={(e) => setSiglaAgendamentoFiltro(e.target.value)}
+                  className="w-full px-3 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] focus:outline-none focus:border-[#1E6FD9]"
+                >
+                  <option value="TODAS">Todas as especialidades</option>
+                  {ESPECIALIDADES.map((esp) => (
+                    <option key={esp.sigla} value={esp.sigla}>
+                      {esp.nome} ({esp.sigla})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {isAdminGeres && (
+                <div>
+                  <label className="block font-semibold text-[#374151] mb-1">
+                    Município
+                  </label>
+                  <select
+                    value={munAgendamentoFiltro}
+                    onChange={(e) => setMunAgendamentoFiltro(e.target.value)}
+                    className="w-full px-3 py-2 rounded border border-[#94A3B8] bg-white text-[#1F2937] focus:outline-none focus:border-[#1E6FD9]"
+                  >
+                    <option value="TODOS">Todos da {usuarioLogado.geres}</option>
+                    {municipiosGeres.map((mun) => (
+                      <option key={mun} value={mun}>
+                        {mun}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {loadingAgendamentos ? (
+              <p className="text-[#4B5563] text-[0.96rem] py-5">
+                Carregando registros de atendimento...
+              </p>
+            ) : agendamentosFiltrados.length === 0 ? (
+              <p className="text-[#4B5563] text-[0.96rem] py-5 border-t border-[#E2E8F0]">
+                {statusAgendamentoFiltro === 'VEZ'
+                  ? 'Nenhum agendamento regulado aguardando data encontrado para os filtros aplicados.'
+                  : 'Nenhum atendimento realizado/encerrado encontrado para os filtros aplicados.'}
+              </p>
+            ) : (
+              <div className="border border-[#CBD5E1] rounded overflow-x-auto">
+                <table className="w-full text-left border-collapse text-[0.93rem]">
+                  <thead>
+                    <tr className="border-b border-[#CBD5E1] bg-[#E3EDF9] text-[#0B2D63] text-[0.82rem] uppercase">
+                      <th className="py-3.5 px-4 font-bold">Registro</th>
+                      <th className="py-3.5 px-4 font-bold">Paciente</th>
+                      <th className="py-3.5 px-4 font-bold">CPF</th>
+                      {isAdminGeres && <th className="py-3.5 px-4 font-bold">Município</th>}
+                      <th className="py-3.5 px-4 font-bold">Especialidade</th>
+                      <th className="py-3.5 px-4 font-bold">Data / Hora e Local</th>
+                      <th className="py-3.5 px-4 font-bold">Situação</th>
+                      {statusAgendamentoFiltro === 'VEZ' && (
+                        <th className="py-3.5 px-4 font-bold text-right">Ação</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    {agendamentosFiltrados.map((item) => (
+                      <tr key={item.id} className="hover:bg-[#F8FAFC]">
+                        <td className="py-3.5 px-4 font-semibold text-[#0B2D63] whitespace-nowrap">
+                          {item.numeroRegistro || '-'}
+                        </td>
+                        <td className="py-3.5 px-4 font-medium text-[#1F2937]">
+                          {item.usuario?.nome}
+                        </td>
+                        <td className="py-3.5 px-4 text-[#4B5563] whitespace-nowrap">
+                          {item.usuario?.cpf}
+                        </td>
+                        {isAdminGeres && (
+                          <td className="py-3.5 px-4 text-[#1F2937]">
+                            {item.usuario?.municipio}
+                          </td>
+                        )}
+                        <td className="py-3.5 px-4 text-[#1F2937]">
+                          {item.especialidade?.nome} ({item.especialidade?.sigla})
+                        </td>
+                        <td className="py-3.5 px-4 text-[#374151]">
+                          {item.atendimento ? (
+                            <div>
+                              <div>
+                                <strong>{item.atendimento.dataAgendada}</strong> às{' '}
+                                <strong>{item.atendimento.horaAgendada}</strong>
+                              </div>
+                              <div className="text-[0.83rem] text-[#6B7280]">
+                                {item.atendimento.local} — {item.atendimento.medico}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-[#6B7280]">A definir</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          {statusAgendamentoFiltro === 'VEZ' ? (
+                            item.presencaConfirmada ? (
+                              <span className="font-semibold text-[#1351B4]">
+                                Presença confirmada
+                              </span>
+                            ) : (
+                              <span className="font-semibold text-[#1E6B34]">
+                                Confirmação pendente
+                              </span>
+                            )
+                          ) : item.atendimento?.realizado ? (
+                            <span className="font-semibold text-[#1E6B34]">
+                              Atendimento concluído
+                            </span>
+                          ) : (
+                            <span className="text-[#4B5563] font-medium">
+                              Data encerrada
+                            </span>
+                          )}
+                        </td>
+                        {statusAgendamentoFiltro === 'VEZ' && (
+                          <td className="py-3.5 px-4 text-right">
+                            <a
+                              href={`#cancelar-agend-${item.id}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                setMotivoCancelamentoMun('');
+                                setErroCancelamentoMun('');
+                                setItemParaCancelar(item);
+                              }}
+                              className="text-[#B91C1C] hover:text-[#7F1D1D] underline decoration-[#B91C1C] font-medium text-[0.92rem] cursor-pointer"
+                            >
+                              Cancelar
+                            </a>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
         ) : secaoAtiva === 'cancelamentos' ? (
           /* Histórico de Cancelamentos: 1º Registros Individuais -> 2º Análise Regional (GERES) */
           <section className="space-y-8">
@@ -949,6 +1271,7 @@ export function PainelAtendente() {
                   <table className="w-full text-left border-collapse text-[0.94rem]">
                     <thead>
                       <tr className="border-b border-[#CBD5E1] bg-[#E3EDF9] text-[#0B2D63] text-[0.82rem] uppercase">
+                        <th className="py-3.5 px-4 font-bold">Registro</th>
                         <th className="py-3.5 px-4 font-bold">Paciente</th>
                         <th className="py-3.5 px-4 font-bold">CPF</th>
                         <th className="py-3.5 px-4 font-bold">Especialidade</th>
@@ -972,6 +1295,9 @@ export function PainelAtendente() {
 
                         return (
                           <tr key={item.id} className="hover:bg-[#F8FAFC]">
+                            <td className="py-3.5 px-4 font-semibold text-[#0B2D63] whitespace-nowrap">
+                              {item.numeroRegistro || '-'}
+                            </td>
                             <td className="py-3.5 px-4 font-semibold text-[#1F2937]">
                               {item.usuario?.nome}
                             </td>
@@ -1251,8 +1577,8 @@ export function PainelAtendente() {
                   <span className="text-[#4B5563] font-medium">Competências habilitadas</span>
                   <span className="font-semibold text-[#1F2937] sm:text-right">
                     {isAdminGeres
-                      ? 'Acompanhamento regional, execução da regulação mensal e auditoria analítica regional'
-                      : 'Inclusão e cancelamento assistido de solicitações municipais, pesquisa na fila regional e auditoria municipal'}
+                      ? 'Inclusão regional, regulação mensal em lote, consulta de agendamentos/realizados, cancelamento assistido e auditoria analítica regional'
+                      : 'Inclusão e cancelamento assistido, pesquisa na fila regional, consulta de agendamentos/realizados e auditoria municipal'}
                   </span>
                 </div>
               </div>
@@ -1324,8 +1650,8 @@ export function PainelAtendente() {
         )}
       </main>
 
-      {/* Modal Acessível de Cancelamento Assistido pelo Perfil Municipal */}
-      {itemParaCancelar && !isAdminGeres && (
+      {/* Modal Acessível de Cancelamento Assistido (Município e GERES) */}
+      {itemParaCancelar && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1340,7 +1666,8 @@ export function PainelAtendente() {
           >
             <div className="flex items-start justify-between gap-4 mb-2 border-b border-[#E2E8F0] pb-2">
               <h3 className="text-[1.06rem] font-bold text-[#0B2D63]">
-                Cancelar Solicitação — {especialidadeSelecionada?.nome}
+                Cancelar Solicitação —{' '}
+                {itemParaCancelar.especialidade?.nome || especialidadeSelecionada?.nome}
               </h3>
               <button
                 type="button"
@@ -1354,9 +1681,26 @@ export function PainelAtendente() {
             </div>
 
             <p className="text-[#374151] text-[0.92rem] my-3">
+              {itemParaCancelar.numeroRegistro ? (
+                <>
+                  Registro: <strong>{itemParaCancelar.numeroRegistro}</strong> |{' '}
+                </>
+              ) : null}
               Paciente: <strong>{itemParaCancelar.usuario?.nome}</strong> (CPF:{' '}
-              <strong>{itemParaCancelar.usuario?.cpf}</strong>) — Posição:{' '}
-              <strong>{itemParaCancelar.posicaoCalculada}º</strong>
+              <strong>{itemParaCancelar.usuario?.cpf}</strong>)
+              {itemParaCancelar.atendimento ? (
+                <>
+                  {' '}
+                  — Agendado para{' '}
+                  <strong>{itemParaCancelar.atendimento.dataAgendada}</strong> às{' '}
+                  <strong>{itemParaCancelar.atendimento.horaAgendada}</strong>
+                </>
+              ) : itemParaCancelar.posicaoCalculada ? (
+                <>
+                  {' '}
+                  — Posição: <strong>{itemParaCancelar.posicaoCalculada}º</strong>
+                </>
+              ) : null}
             </p>
 
             {erroCancelamentoMun && (

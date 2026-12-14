@@ -114,6 +114,14 @@ export function Fila() {
         ) : meuRegistro ? (
           <div>
             <div className="bg-white border border-[#CBD5E1] rounded divide-y divide-[#E2E8F0] text-[0.98rem] mb-6">
+              {meuRegistro.numeroRegistro && (
+                <div className="flex justify-between py-3.5 px-5">
+                  <span className="text-[#4B5563] font-medium">Número do registro</span>
+                  <span className="font-bold text-[#0B2D63]">
+                    {meuRegistro.numeroRegistro}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between py-3.5 px-5">
                 <span className="text-[#4B5563] font-medium">Especialidade solicitada</span>
                 <span className="font-semibold text-[#1F2937]">

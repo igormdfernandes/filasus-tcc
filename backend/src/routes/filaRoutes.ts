@@ -4,6 +4,9 @@ import {
   aprovarLoteMes,
   adicionarSolicitacao,
   listarMinhasFilas,
+  listarHistoricoPaciente,
+  listarAgendamentosInstitucional,
+  listarMunicipiosDaGeresEndpoint,
   confirmarPresenca,
   cancelarSolicitacao,
   listarCancelamentos,
@@ -12,14 +15,23 @@ import {
 
 const router = Router();
 
-// Rota POST /api/fila/adicionar (Entrada no Posto)
+// Rota POST /api/fila/adicionar (Entrada no Posto ou GERES)
 router.post('/adicionar', adicionarSolicitacao);
+
+// Rota GET /api/fila/municipios (Lista de municípios de uma GERES)
+router.get('/municipios', listarMunicipiosDaGeresEndpoint);
+
+// Rota GET /api/fila/agendamentos (Consulta de regulados VEZ e atendimentos realizados CONCLUIDO)
+router.get('/agendamentos', listarAgendamentosInstitucional);
 
 // Rota GET /api/fila/cancelamentos/analise (Análise regional proporcional - DEVE VIR ANTES DE /:sigla)
 router.get('/cancelamentos/analise', analisarCancelamentos);
 
 // Rota GET /api/fila/cancelamentos (Auditoria RBAC - DEVE VIR ANTES DE /:sigla)
 router.get('/cancelamentos', listarCancelamentos);
+
+// Rota GET /api/fila/paciente/:cpf/historico (Histórico de atendidos e cancelados do cidadão)
+router.get('/paciente/:cpf/historico', listarHistoricoPaciente);
 
 // Rota GET /api/fila/paciente/:cpf (DEVE VIR ANTES DE /:sigla)
 router.get('/paciente/:cpf', listarMinhasFilas);
