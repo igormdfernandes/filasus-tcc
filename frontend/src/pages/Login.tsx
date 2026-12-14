@@ -13,8 +13,14 @@ export function Login() {
 
   const handleLoginCidadao = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cpf) {
+    const cpfTrim = cpf.trim();
+    if (!cpfTrim) {
       setError('Informe o CPF para consulta.');
+      return;
+    }
+
+    if (!/^\d{11}$/.test(cpfTrim)) {
+      setError('CPF inválido. Informe exatamente 11 números.');
       return;
     }
 
@@ -22,7 +28,7 @@ export function Login() {
     setError('');
 
     try {
-      const response = await api.post('/auth/login', { cpf });
+      const response = await api.post('/auth/login', { cpf: cpfTrim });
       const { token, usuario } = response.data;
 
       localStorage.setItem('@FilaSUS:token', token);
@@ -41,8 +47,14 @@ export function Login() {
 
   const handleLoginProfissional = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!codigo || !senha) {
-      setError('Informe o código institucional de 4 dígitos e a senha.');
+    const codigoTrim = codigo.trim();
+    if (!codigoTrim || !senha) {
+      setError('Informe o código institucional e a senha.');
+      return;
+    }
+
+    if (!/^\d{4}$/.test(codigoTrim)) {
+      setError('Conta inválida');
       return;
     }
 
@@ -50,7 +62,7 @@ export function Login() {
     setError('');
 
     try {
-      const response = await api.post('/auth/profissional', { codigo, senha });
+      const response = await api.post('/auth/profissional', { codigo: codigoTrim, senha });
       const { token, usuario } = response.data;
 
       localStorage.setItem('@FilaSUS:token', token);
@@ -58,9 +70,7 @@ export function Login() {
 
       navigate('/atendente');
     } catch (err: any) {
-      setError(
-        err.response?.data?.error || 'Código institucional inválido.'
-      );
+      setError(err.response?.data?.error || 'Conta inválida');
     } finally {
       setLoading(false);
     }

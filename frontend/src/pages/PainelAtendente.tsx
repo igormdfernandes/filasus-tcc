@@ -313,7 +313,7 @@ export function PainelAtendente() {
       setAvisoModal({
         aberto: true,
         titulo: `Solicitação cancelada — ${nomeEsp}`,
-        mensagem: `Cancelamento de ${nomePaciente} registrado no histórico com o cabeçalho: "Cancelamento solicitado pelo paciente, realizado pelo perfil municipal".`,
+        mensagem: `A solicitação de ${nomePaciente} foi cancelada e registrada no histórico de cancelamentos.`,
         tipo: 'sucesso',
       });
     } catch (error: any) {
@@ -1353,18 +1353,10 @@ export function PainelAtendente() {
               </button>
             </div>
 
-            <p className="text-[#374151] text-[0.92rem] mt-3 mb-2">
+            <p className="text-[#374151] text-[0.92rem] my-3">
               Paciente: <strong>{itemParaCancelar.usuario?.nome}</strong> (CPF:{' '}
               <strong>{itemParaCancelar.usuario?.cpf}</strong>) — Posição:{' '}
               <strong>{itemParaCancelar.posicaoCalculada}º</strong>
-            </p>
-
-            <p className="text-[#4B5563] text-[0.86rem] border-l-4 border-l-[#1E6FD9] pl-3 py-1 mb-3">
-              O registro será gravado automaticamente iniciando com:{' '}
-              <strong>
-                &ldquo;Cancelamento solicitado pelo paciente, realizado pelo perfil municipal&rdquo;
-              </strong>
-              , seguido da justificativa informada abaixo.
             </p>
 
             {erroCancelamentoMun && (

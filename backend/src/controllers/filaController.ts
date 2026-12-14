@@ -287,7 +287,12 @@ export const adicionarSolicitacao = async (req: Request, res: Response): Promise
       });
     }
 
-    const cpfLimpo = String(cpf).replace(/\D/g, '');
+    const cpfLimpo = String(cpf).trim();
+    if (!/^\d{11}$/.test(cpfLimpo)) {
+      return res.status(400).json({
+        error: 'CPF inválido. Informe exatamente 11 números.',
+      });
+    }
 
     let usuario = await prisma.usuario.findUnique({
       where: { cpf: cpfLimpo },
