@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { fakerPT_BR as faker } from '@faker-js/faker';
+import { prisma } from '../lib/prisma';
 import {
   ordenarECalcularFila,
   obterGeresPorMunicipio,
@@ -8,8 +8,6 @@ import {
   calcularVagasMunicipio,
   GERES_PE,
 } from '../utils/regulacaoPE';
-
-const prisma = new PrismaClient();
 
 function agendamentoJaPassou(dataAgendada?: string | null, horaAgendada?: string | null): boolean {
   if (!dataAgendada) return false;
@@ -448,6 +446,9 @@ export const listarMinhasFilas = async (req: Request, res: Response): Promise<an
         usuario: true,
         atendimentos: true,
       },
+      orderBy: {
+        numeroRegistro: 'asc',
+      },
     });
 
     if (!minhasFilas || minhasFilas.length === 0) {
@@ -576,6 +577,34 @@ export const listarMinhasFilas = async (req: Request, res: Response): Promise<an
         });
       }
     }
+
+    // Ordenação determinística: VEZ pela data agendada mais próxima;
+    // AGUARDANDO pela menor previsão (dias), depois menor posição e menor nº de registro
+    resultadoFinal.sort((a: any, b: any) => {
+      if (a.status === 'VEZ' && b.status !== 'VEZ') return -1;
+      if (a.status !== 'VEZ' && b.status === 'VEZ') return 1;
+
+      if (a.status === 'VEZ' && b.status === 'VEZ') {
+        const tA = a.atendimento
+          ? parseDataHoraAgendamento(a.atendimento.dataAgendada, a.atendimento.horaAgendada)
+          : Number.MAX_SAFE_INTEGER;
+        const tB = b.atendimento
+          ? parseDataHoraAgendamento(b.atendimento.dataAgendada, b.atendimento.horaAgendada)
+          : Number.MAX_SAFE_INTEGER;
+        if (tA !== tB) return tA - tB;
+        return (a.numeroRegistro || 0) - (b.numeroRegistro || 0);
+      }
+
+      const prevA = a.previsaoDias ?? Number.MAX_SAFE_INTEGER;
+      const prevB = b.previsaoDias ?? Number.MAX_SAFE_INTEGER;
+      if (prevA !== prevB) return prevA - prevB;
+
+      const posA = a.posicaoCalculada ?? Number.MAX_SAFE_INTEGER;
+      const posB = b.posicaoCalculada ?? Number.MAX_SAFE_INTEGER;
+      if (posA !== posB) return posA - posB;
+
+      return (a.numeroRegistro || 0) - (b.numeroRegistro || 0);
+    });
 
     return res.status(200).json(resultadoFinal);
   } catch (error) {

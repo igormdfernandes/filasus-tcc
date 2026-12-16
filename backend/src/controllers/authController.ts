@@ -1,14 +1,13 @@
 import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { PrismaClient } from '@prisma/client';
 import { fakerPT_BR as faker } from '@faker-js/faker';
+import { prisma } from '../lib/prisma';
 import {
   autenticarCodigoProfissional,
   obterGeresPorMunicipio,
   GERES_PE,
 } from '../utils/regulacaoPE';
 
-const prisma = new PrismaClient();
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback_secret';
 const TODOS_MUNICIPIOS_PE = Object.values(GERES_PE).flatMap((r) =>
   r.municipios.map((m) => m.nome)
